@@ -63,9 +63,9 @@
           <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
             <span>
               {% if team.captain and team.partner %}
-                <strong>{{ team.name }}</strong> <span class="text-muted">{{ team.captain.username }} and {{ team.partner.username }}</span>
+                <strong>{{ team.name }}</strong> <span class="text-muted">{% include 'tournaments/person.html' with person=team.captain %} and {% include 'tournaments/person.html' with person=team.partner %}</span>
               {% elif team.captain %}
-                <strong>{{ team.name }}</strong> <span class="text-muted">{{ team.captain.username }}</span>
+                <strong>{{ team.name }}</strong> <span class="text-muted">{% include 'tournaments/person.html' with person=team.captain %}</span>
                 <small class="text-muted">(Looking for a partner)</small>
               {% else %}
                 <strong>{{ team.name }}</strong> <small class="text-muted">(Added by admin)</small>

@@ -1,0 +1,2 @@
+{# One person's name: "Pat Smith (player1)", or just "player1" if they never gave a name #}
+{% if person.get_full_name %}{{ person.get_full_name }} ({{ person.username }}){% else %}{{ person.username }}{% endif %}

@@ -256,8 +256,12 @@ def new_team(request, division_id):
         return redirect('tournaments:division', division_id=division.id)
 
     if request.method != 'POST':
-        # GET: show an empty form
-        form = TeamForm()
+        if division.format == 'scramble' and not user_is_admin:
+            # A player signing up alone: start the box with their real name. They can change it.
+            form = TeamForm(initial={'name': request.user.get_full_name()})
+        else:
+            # GET: show an empty form
+            form = TeamForm()
     else:
         # POST: save what the user typed
         form = TeamForm(data=request.POST)

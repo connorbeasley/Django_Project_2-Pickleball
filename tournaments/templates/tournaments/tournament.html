@@ -70,7 +70,7 @@
   <h2 class="section-title">Organizers</h2>
   <p>
     {% for admin in admins %}
-      {{ admin.username }}{% if not forloop.last %}, {% endif %}
+      {% include 'tournaments/person.html' with person=admin %}{% if not forloop.last %}, {% endif %}
     {% endfor %}
   </p>
 {% endblock content %}

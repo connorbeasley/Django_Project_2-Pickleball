@@ -12,12 +12,14 @@ The live site starts from the data in this repo every time Render restarts, so a
 
 All demo accounts use the same password: `a;sldkfj`
 
+New accounts give a first and last name when they register. Names show next to usernames, like "Pat Smith (player1)".
+
 | Username | What it is | What to try |
 |---|---|---|
-| `director` | The director. A staff user, so she can create tournaments, and the admin of every demo event. | Create a tournament, add a division, build a schedule, auto-fill times, enter scores, drop a team. |
-| `coadmin` | A second admin of the Tuesday League (not staff). | Manage that league. Can't create new tournaments. |
-| `player1` | On "Dink Dynasty" in the Tuesday League, and "Pat (player1)" in the Friday Scramble. | See schedules and standings. In the Winter Classic, click "Join this tournament", then "Join as partner" on Spin Doctors. No admin links, no "Create a tournament". |
-| `player2` | player1's partner on "Dink Dynasty", "Sam (player2)" in the scramble, and captain of "Spin Doctors" in the Winter Classic (looking for a partner). | Same as player1. |
+| `director` | Dana Hill, the director. A staff user, so she can create tournaments, and the admin of every demo event. | Create a tournament, add a division, build a schedule, auto-fill times, enter scores, drop a team. |
+| `coadmin` | Chris Ortiz, a second admin of the Tuesday League (not staff). | Manage that league. Can't create new tournaments. |
+| `player1` | Pat Smith. On "Dink Dynasty" in the Tuesday League, and "Pat (player1)" in the Friday Scramble. | See schedules and standings. In the Winter Classic, click "Join this tournament", then "Join as partner" on Spin Doctors. No admin links, no "Create a tournament". |
+| `player2` | Sam Lee, player1's partner on "Dink Dynasty", "Sam (player2)" in the scramble, and captain of "Spin Doctors" in the Winter Classic (looking for a partner). | Same as player1. |
 | Spectator | No login needed. | Open the home page, click an event, then a division. Try both the Court board and Rounds tabs. |
 
 There are four demo events, one of each kind:

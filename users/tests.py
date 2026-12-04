@@ -23,3 +23,24 @@ class RemovedPagesTests(TestCase):
     def test_password_pages_are_gone(self):
         self.assertEqual(self.client.get('/users/password_reset/').status_code, 404)
         self.assertEqual(self.client.get('/users/password_change/').status_code, 404)
+
+
+# Spec 20: registration asks for a first and last name.
+class RegisterTests(TestCase):
+    def data(self, **changes):
+        data = {'username': 'pat', 'first_name': 'Pat', 'last_name': 'Smith',
+                'password1': 'pickle-ball-42', 'password2': 'pickle-ball-42'}
+        data.update(changes)
+        return data
+
+    def test_register_with_names(self):
+        self.client.post('/users/register/', self.data())
+        user = User.objects.get(username='pat')
+        self.assertEqual((user.first_name, user.last_name), ('Pat', 'Smith'))
+        # Registering logs the new user in.
+        self.assertEqual(int(self.client.session['_auth_user_id']), user.id)
+
+    def test_names_are_required(self):
+        response = self.client.post('/users/register/', self.data(last_name=''))
+        self.assertIn('last_name', response.context['form'].errors)
+        self.assertFalse(User.objects.filter(username='pat').exists())

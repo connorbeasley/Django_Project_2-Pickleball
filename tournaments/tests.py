@@ -594,3 +594,39 @@ class DateTests(TestCase):
         self.client.force_login(player)
         response = self.client.get(reverse('tournaments:enter_score', args=[later_game.id]))
         self.assertEqual(response.status_code, 404)
+
+
+# Spec 20: real names next to usernames.
+class NameTests(TestCase):
+    def setUp(self):
+        self.tournament = make_tournament()
+        self.dana = User.objects.create_user(username='dana', password='testpass123',
+                                             first_name='Dana', last_name='Hill')
+        self.tournament.admins.add(self.dana)
+        self.pat = User.objects.create_user(username='pat', password='testpass123',
+                                            first_name='Pat', last_name='Smith')
+        self.noname = User.objects.create_user(username='noname', password='testpass123')
+
+    def test_division_shows_names(self):
+        division = make_division(self.tournament, 4, 2)
+        first, second = division.team_set.order_by('id')[:2]
+        first.captain = self.pat
+        first.save()
+        second.captain = self.noname
+        second.save()
+        response = self.client.get(reverse('tournaments:division', args=[division.id]))
+        self.assertContains(response, 'Pat Smith (pat)')
+        self.assertContains(response, 'noname')
+        self.assertNotContains(response, '(noname)')
+
+    def test_tournament_shows_organizer_names(self):
+        response = self.client.get(reverse('tournaments:tournament', args=[self.tournament.id]))
+        self.assertContains(response, 'Dana Hill (dana)')
+
+    def test_scramble_signup_starts_with_name(self):
+        scramble = Division.objects.create(tournament=self.tournament, level='beginner',
+                                           format='scramble', max_teams=8, games_per_week=1)
+        self.tournament.members.add(self.pat)
+        self.client.force_login(self.pat)
+        response = self.client.get(reverse('tournaments:new_team', args=[scramble.id]))
+        self.assertEqual(response.context['form'].initial['name'], 'Pat Smith')
