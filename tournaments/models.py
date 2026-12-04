@@ -138,6 +138,9 @@ class Game(models.Model):
     team1_score = models.PositiveIntegerField(null=True, blank=True)
     team2_score = models.PositiveIntegerField(null=True, blank=True)
     forfeit = models.BooleanField(default=False)
+    # Who entered (or last changed) the score. Kept empty for forfeits and old scores.
+    score_entered_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='games_scored')
 
     def __str__(self):
         return f"Week {self.week}: {self.team1} vs {self.team2}"
@@ -178,6 +181,9 @@ class ScrambleGame(models.Model):
     start_time = models.TimeField(null=True, blank=True)
     a_score = models.PositiveIntegerField(null=True, blank=True)
     b_score = models.PositiveIntegerField(null=True, blank=True)
+    # Who entered (or last changed) the score. Empty for old scores.
+    score_entered_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='scramble_games_scored')
 
     def __str__(self):
         return f"Round {self.round_number}: {self.a1} and {self.a2} vs {self.b1} and {self.b2}"

@@ -1,0 +1,2 @@
+{# "Entered by Pat Smith (player1)" under a score. Nothing for forfeits or old scores. #}
+{% if game.score_entered_by %}<div class="entered-by">Entered by {% include 'tournaments/person.html' with person=game.score_entered_by %}</div>{% endif %}

@@ -17,6 +17,7 @@
       <span class="score">{% if game.b_score is not None %}{{ game.b_score }}{% endif %}</span>
     </div>
   {% endwith %}
+  {% include 'tournaments/entered_by.html' %}
   <div class="match-foot">
     <span>
       {% if game.court %}Court {{ game.court }} · {% endif %}

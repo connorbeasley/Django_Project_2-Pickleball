@@ -29,6 +29,8 @@ There are four demo events, one of each kind:
 - **Waco Regional Friday Scramble** (Nov 27, one night): 8 players, and every player partners every other player once over 7 rounds. Fully played.
 - **Waco Regional Winter Classic** (Jan 16, upcoming): registration is open and no schedule is built yet, so you can register, join, and sign up a team or a scramble player.
 
+Every score shows who entered it ("Entered by Dana Hill (director)"). In the Friday Scramble, players entered their own scores, so most of Pat's and Sam's games show their names. Forfeits show no name.
+
 Standings rank by wins and losses (win %) first, then points scored, then point differential (+/-). The page shows that order above each table. Every finished division has two teams with the same record and the same points, so +/- decides, and you can see each tiebreaker without entering scores:
 
 | Event and division | Same record and same points | Decided by +/- |

@@ -649,6 +649,8 @@ def enter_score(request, game_id):
             game = form.save(commit=False)
             # A real score replaces a forfeit (only admins can change a forfeit's score).
             game.forfeit = False
+            # Remember who entered it, in case the score is ever questioned.
+            game.score_entered_by = request.user
             game.save()
             return redirect('tournaments:division', division_id=game.division.id)
 
@@ -747,7 +749,10 @@ def enter_scramble_score(request, game_id):
             if problem:
                 form.add_error(None, problem)
         if not form.errors:
-            form.save()
+            game = form.save(commit=False)
+            # Remember who entered it, in case the score is ever questioned.
+            game.score_entered_by = request.user
+            game.save()
             return redirect('tournaments:division', division_id=game.division.id)
 
     context = {'game': game, 'form': form}

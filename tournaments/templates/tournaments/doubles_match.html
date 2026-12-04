@@ -15,6 +15,7 @@
       <span class="score">{% if game.team2_score is not None %}{{ game.team2_score }}{% endif %}</span>
     </div>
   {% endwith %}
+  {% include 'tournaments/entered_by.html' %}
   {% if user_is_admin or game.can_score %}
     <div class="match-links">
       {% if user_is_admin %}

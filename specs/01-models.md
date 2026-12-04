@@ -68,6 +68,7 @@ Add `target_points(self)` (same idea for `points_to_win`) and `needs_win_by_two(
 | `team1_score` | PositiveIntegerField | `null=True, blank=True` |
 | `team2_score` | PositiveIntegerField | `null=True, blank=True` |
 | `forfeit` | BooleanField | default False |
+| `score_entered_by` | ForeignKey(User) | `null=True, blank=True, on_delete=models.SET_NULL, related_name='games_scored'`. Who entered or last changed the score (added in spec 25). ScrambleGame has the same field with `related_name='scramble_games_scored'` |
 
 `__str__` returns `f"Week {self.week}: {self.team1} vs {self.team2}"`.
 

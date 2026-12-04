@@ -1096,3 +1096,66 @@ class DeleteTournamentTests(TestCase):
         self.client.force_login(self.boss)
         self.client.post(self.url)
         self.assertFalse(Tournament.objects.exists())
+
+
+# Spec 25: who entered each score.
+class EnteredByTests(TestCase):
+    def setUp(self):
+        # Week 1 is today and players enter their own scores.
+        self.tournament = Tournament.objects.create(name='Tonight', start_date=timezone.localdate(),
+                                                    num_weeks=1, players_enter_scores=True,
+                                                    join_code=make_join_code())
+        self.division = make_division(self.tournament, 4, 3)
+        self.game = self.division.game_set.get(game_number=1)
+        self.player = User.objects.create_user(username='pat', password='testpass123',
+                                               first_name='Pat', last_name='Smith')
+        self.game.team1.captain = self.player
+        self.game.team1.save()
+        self.boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.score_url = reverse('tournaments:enter_score', args=[self.game.id])
+        self.division_url = reverse('tournaments:division', args=[self.division.id])
+
+    def test_player_then_admin(self):
+        self.client.force_login(self.player)
+        self.client.post(self.score_url, {'team1_score': 11, 'team2_score': 5})
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.score_entered_by, self.player)
+        page = self.client.get(self.division_url)
+        self.assertContains(page, '<div class="entered-by">Entered by')
+        self.assertContains(page, 'Pat Smith (pat)')
+        self.client.force_login(self.boss)
+        self.client.post(self.score_url, {'team1_score': 11, 'team2_score': 8})
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.score_entered_by, self.boss)
+
+    def test_scramble_records_player(self):
+        scramble = make_scramble(self.tournament, 4)
+        game = scramble.scramblegame_set.first()
+        game.a1.captain = self.player
+        game.a1.save()
+        self.client.force_login(self.player)
+        self.client.post(reverse('tournaments:enter_scramble_score', args=[game.id]),
+                         {'a_score': 11, 'b_score': 6})
+        game.refresh_from_db()
+        self.assertEqual(game.score_entered_by, self.player)
+
+    def test_forfeits_have_no_name(self):
+        self.client.force_login(self.boss)
+        self.client.post(reverse('tournaments:drop_team', args=[self.game.team2.id]))
+        for game in self.division.game_set.filter(forfeit=True):
+            self.assertIsNone(game.score_entered_by)
+
+    def test_old_scores_show_nothing(self):
+        self.game.team1_score, self.game.team2_score = 11, 2
+        self.game.save()
+        response = self.client.get(self.division_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<div class="entered-by">')
+
+    def test_deleted_account_keeps_score(self):
+        self.client.force_login(self.player)
+        self.client.post(self.score_url, {'team1_score': 11, 'team2_score': 5})
+        self.player.delete()
+        self.game.refresh_from_db()
+        self.assertEqual((self.game.team1_score, self.game.team2_score), (11, 5))
+        self.assertIsNone(self.game.score_entered_by)
