@@ -61,7 +61,8 @@ def tournament(request, tournament_id):
                'user_is_member': is_member(request.user, tournament),
                'open_signup': open_for_signup(tournament),
                # Only admins see this list (the template checks user_is_admin).
-               'invites': tournament.invite_set.order_by('-date_added')}
+               'invites': tournament.invite_set.order_by('-date_added'),
+               'user_can_delete': can_delete_tournament(request.user, tournament)}
     return render(request, 'tournaments/tournament.html', context)
 
 
@@ -813,3 +814,27 @@ def leave_tournament(request, tournament_id):
             tournament.members.remove(request.user)
             messages.success(request, f'You left {tournament.name}.')
     return redirect('tournaments:tournament', tournament_id=tournament.id)
+
+
+@login_required
+def delete_tournament(request, tournament_id):
+    tournament = get_object_or_404(Tournament, id=tournament_id)
+    if not can_delete_tournament(request.user, tournament):
+        raise Http404
+    if request.method == 'POST':
+        name = tournament.name
+        # Deletes its divisions, teams, games, and invites too (on_delete=CASCADE).
+        tournament.delete()
+        messages.success(request, f'Deleted {name}.')
+        return redirect('tournaments:index')
+
+    # GET: show what will be lost and ask first.
+    context = {
+        'tournament': tournament,
+        'division_count': tournament.division_set.count(),
+        'team_count': Team.objects.filter(division__tournament=tournament).count(),
+        'game_count': (Game.objects.filter(division__tournament=tournament).count() +
+                       ScrambleGame.objects.filter(division__tournament=tournament).count()),
+        'has_scores': tournament_has_scores(tournament),
+    }
+    return render(request, 'tournaments/delete_tournament.html', context)

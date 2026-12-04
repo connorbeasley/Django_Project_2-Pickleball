@@ -22,6 +22,7 @@ urlpatterns = [
     path('teams/<int:team_id>/leave/', views.leave_team, name='leave_team'),
     path('teams/<int:team_id>/remove-partner/', views.remove_partner, name='remove_partner'),
     path('tournaments/<int:tournament_id>/leave/', views.leave_tournament, name='leave_tournament'),
+    path('tournaments/<int:tournament_id>/delete/', views.delete_tournament, name='delete_tournament'),
     path('divisions/<int:division_id>/max-teams/', views.edit_max_teams, name='edit_max_teams'),
     path('divisions/<int:division_id>/schedule/generate/', views.generate_schedule,
          name='generate_schedule'),

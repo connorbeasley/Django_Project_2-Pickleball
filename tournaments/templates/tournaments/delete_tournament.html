@@ -1,0 +1,18 @@
+{% extends 'tournaments/base.html' %}
+{% block content %}
+<div class="form-card">
+  <p><a href="{% url 'tournaments:tournament' tournament.id %}">{{ tournament }}</a></p>
+  <h1 class="h3">Delete {{ tournament.name }}?</h1>
+  <p>This removes its {{ division_count }} division{{ division_count|pluralize }},
+     {{ team_count }} team{{ team_count|pluralize }}, and {{ game_count }} game{{ game_count|pluralize }}.
+     This can't be undone.</p>
+  {% if has_scores %}
+    <div class="alert alert-danger">Scores have been entered. Standings will be lost.</div>
+  {% endif %}
+  <form action="{% url 'tournaments:delete_tournament' tournament.id %}" method="post" class="d-inline">
+    {% csrf_token %}
+    <button name="submit" class="btn btn-danger">Delete tournament</button>
+  </form>
+  <a class="btn btn-outline-secondary" href="{% url 'tournaments:tournament' tournament.id %}">Cancel</a>
+</div>
+{% endblock content %}

@@ -56,6 +56,9 @@
       <a class="btn btn-primary btn-sm" href="{% url 'tournaments:new_division' tournament.id %}">Add a division</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'tournaments:invite_player' tournament.id %}">Invite a player</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'tournaments:add_admin' tournament.id %}">Add an admin</a>
+      {% if user_can_delete %}
+        <a class="btn btn-outline-danger btn-sm" href="{% url 'tournaments:delete_tournament' tournament.id %}">Delete tournament</a>
+      {% endif %}
       {% if invites %}
         <!-- Who has been invited, and whether they answered -->
         <p class="mt-3 mb-1 cond">Invites</p>

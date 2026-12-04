@@ -669,3 +669,18 @@ def on_team_in_tournament(user, tournament):
     # True if the user is captain or partner of any team in this tournament.
     return Team.objects.filter(division__tournament=tournament).filter(
         Q(captain=user) | Q(partner=user)).exists()
+
+
+def can_delete_tournament(user, tournament):
+    # The superuser, or a staff user who runs this tournament. Non-staff co-admins can't.
+    if user.is_superuser:
+        return True
+    return user.is_authenticated and user.is_staff and is_admin(user, tournament)
+
+
+def tournament_has_scores(tournament):
+    # True if any division in the tournament has a score entered.
+    for division in tournament.division_set.all():
+        if scores_entered(division):
+            return True
+    return False

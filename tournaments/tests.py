@@ -1046,3 +1046,53 @@ class LeaveTests(TestCase):
         self.assertNotContains(page, 'Remove partner')
         self.build_schedule_for_test()
         self.assertNotContains(self.client.get(self.division_url), 'Leave team')
+
+
+# Spec 24: deleting a tournament.
+class DeleteTournamentTests(TestCase):
+    def setUp(self):
+        self.director = User.objects.create_user(username='dana', password='testpass123', is_staff=True)
+        self.coadmin = User.objects.create_user(username='co', password='testpass123')
+        self.staff_outsider = User.objects.create_user(username='staff', password='testpass123',
+                                                       is_staff=True)
+        self.boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.tournament = make_tournament()
+        self.tournament.admins.add(self.director, self.coadmin)
+        self.division = make_division(self.tournament, 4, 6)
+        Invite.objects.create(tournament=self.tournament, user=self.staff_outsider)
+        self.url = reverse('tournaments:delete_tournament', args=[self.tournament.id])
+
+    def test_confirm_page_counts(self):
+        self.client.force_login(self.director)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'This removes its 1 division,')
+        self.assertContains(response, '4 teams, and 6 games.')
+        self.assertNotContains(response, 'Standings will be lost.')
+        self.assertTrue(Tournament.objects.filter(id=self.tournament.id).exists())
+
+    def test_warning_when_scored(self):
+        game = self.division.game_set.first()
+        game.team1_score, game.team2_score = 11, 3
+        game.save()
+        self.client.force_login(self.director)
+        self.assertContains(self.client.get(self.url), 'Standings will be lost.')
+
+    def test_delete_removes_everything(self):
+        self.client.force_login(self.director)
+        response = self.client.post(self.url, follow=True)
+        self.assertRedirects(response, reverse('tournaments:index'))
+        self.assertIn('Deleted Test Night.', [str(m) for m in response.context['messages']])
+        for model in [Tournament, Division, Team, Game, Invite]:
+            self.assertFalse(model.objects.exists(), model.__name__)
+
+    def test_who_can_delete(self):
+        self.assertIn('/users/login/', self.client.get(self.url).url)
+        for user in [self.coadmin, self.staff_outsider]:
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.client.force_login(self.coadmin)
+        page = self.client.get(reverse('tournaments:tournament', args=[self.tournament.id]))
+        self.assertNotContains(page, 'Delete tournament')
+        self.client.force_login(self.boss)
+        self.client.post(self.url)
+        self.assertFalse(Tournament.objects.exists())
