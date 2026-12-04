@@ -101,3 +101,10 @@ class ScrambleScoreForm(forms.ModelForm):
     class Meta:
         model = ScrambleGame
         fields = ['a_score', 'b_score']
+
+
+class InviteForm(forms.ModelForm):
+    class Meta:
+        model = Invite
+        fields = ['user']
+        labels = {'user': 'Player'}

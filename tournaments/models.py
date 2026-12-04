@@ -200,3 +200,18 @@ class ScrambleGame(models.Model):
         # Pickleball games can't end tied, so refuse it everywhere (including /admin).
         if self.a_score is not None and self.a_score == self.b_score:
             raise ValidationError("Scores can't be tied.")
+
+
+class Invite(models.Model):
+    STATUS_CHOICES = [('pending', 'Waiting'), ('accepted', 'Accepted'), ('declined', 'Declined')]
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE)
+    # The person being invited
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='invites')
+    # The admin who sent it (kept empty if that account is deleted)
+    invited_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='invites_sent')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
+    date_added = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} to {self.tournament}"

@@ -1,0 +1,33 @@
+{% extends 'tournaments/base.html' %}
+{% block title %}Inbox · Waco Regional Pickleball{% endblock title %}
+{% block content %}
+  <h1 class="section-title">Inbox</h1>
+  {% for invite in invites %}
+    <!-- One invite: the event, who sent it, and Accept / Decline buttons -->
+    <div class="fixture">
+      <span>
+        <a class="fixture-name" href="{% url 'tournaments:tournament' invite.tournament.id %}">{{ invite.tournament.name }}</a><br>
+        <span class="fixture-meta">
+          {% if invite.tournament.num_weeks == 1 %}
+            {{ invite.tournament.start_date|date:"M j, Y" }}
+          {% else %}
+            {{ invite.tournament.start_date|date:"M j" }} to {{ invite.tournament.end_date|date:"M j, Y" }}
+          {% endif %}
+          {% if invite.invited_by %}· Invited by {% include 'tournaments/person.html' with person=invite.invited_by %}{% endif %}
+        </span>
+      </span>
+      <span class="ml-auto text-nowrap">
+        <form action="{% url 'tournaments:accept_invite' invite.id %}" method="post" class="d-inline">
+          {% csrf_token %}
+          <button name="submit" class="btn btn-gold btn-sm">Accept</button>
+        </form>
+        <form action="{% url 'tournaments:decline_invite' invite.id %}" method="post" class="d-inline">
+          {% csrf_token %}
+          <button name="submit" class="btn btn-outline-secondary btn-sm">Decline</button>
+        </form>
+      </span>
+    </div>
+  {% empty %}
+    <p class="text-muted">No invites right now.</p>
+  {% endfor %}
+{% endblock content %}

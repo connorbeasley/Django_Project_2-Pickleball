@@ -73,6 +73,17 @@ Add `target_points(self)` (same idea for `points_to_win`) and `needs_win_by_two(
 
 Add a method `winner(self)` that returns `team1` or `team2` based on the higher score, or `None` if either score is missing.
 
+### Invite (added in spec 21)
+| Field | Type | Notes |
+|---|---|---|
+| `tournament` | ForeignKey(Tournament) | `on_delete=models.CASCADE` |
+| `user` | ForeignKey(User) | Who is invited. `on_delete=models.CASCADE`, `related_name='invites'` |
+| `invited_by` | ForeignKey(User) | `null=True, on_delete=models.SET_NULL, related_name='invites_sent'` |
+| `status` | CharField(max_length=10) | choices `('pending', 'Waiting')`, `('accepted', 'Accepted')`, `('declined', 'Declined')`. Default `'pending'` |
+| `date_added` | DateTimeField | `auto_now_add=True` |
+
+`__str__` returns `f"{self.user} to {self.tournament}"`.
+
 ## Admin
 Register all four models in `tournaments/admin.py` so I can fix data in /admin.
 

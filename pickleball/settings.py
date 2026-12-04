@@ -78,6 +78,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                # Our one context processor: the number of waiting invites, for the navbar.
+                'tournaments.context_processors.inbox_count',
             ],
         },
     },

@@ -40,7 +40,7 @@ def new_tournament(request):
             new_tournament.save()
             # Many-to-many fields can only be added to after the first save.
             new_tournament.admins.add(request.user)
-            new_tournament.members.add(request.user)
+            add_member(new_tournament, request.user)
             return redirect('tournaments:tournament', tournament_id=new_tournament.id)
 
     context = {'form': form}
@@ -59,8 +59,80 @@ def tournament(request, tournament_id):
     context = {'tournament': tournament, 'divisions': divisions, 'admins': admins,
                'user_is_admin': user_is_admin, 'join_link': join_link,
                'user_is_member': is_member(request.user, tournament),
-               'open_signup': open_for_signup(tournament)}
+               'open_signup': open_for_signup(tournament),
+               # Only admins see this list (the template checks user_is_admin).
+               'invites': tournament.invite_set.order_by('-date_added')}
     return render(request, 'tournaments/tournament.html', context)
+
+
+@login_required
+def invite_player(request, tournament_id):
+    tournament = get_object_or_404(Tournament, id=tournament_id)
+    if not is_admin(request.user, tournament):
+        raise Http404
+
+    if request.method != 'POST':
+        # GET: show an empty form
+        form = InviteForm()
+    else:
+        # POST: read who the admin picked
+        form = InviteForm(data=request.POST)
+    # The dropdown only lists people who can be invited, labeled like "Pat Smith (player1)".
+    form.fields['user'].queryset = can_invite(tournament)
+    form.fields['user'].label_from_instance = person_label
+
+    if request.method == 'POST' and form.is_valid():
+        user = form.cleaned_data['user']
+        # Someone who declined before already has an invite.
+        # Make it wait again instead of adding a second one.
+        invite = Invite.objects.filter(tournament=tournament, user=user).first()
+        if invite:
+            invite.status = 'pending'
+            invite.invited_by = request.user
+            invite.save()
+        else:
+            Invite.objects.create(tournament=tournament, user=user, invited_by=request.user)
+        messages.success(request, f'Invite sent to {person_label(user)}.')
+        return redirect('tournaments:tournament', tournament_id=tournament.id)
+
+    context = {'tournament': tournament, 'form': form,
+               'nobody_left': not can_invite(tournament).exists()}
+    return render(request, 'tournaments/invite_player.html', context)
+
+
+@login_required
+def inbox(request):
+    # This user's waiting invites, newest first.
+    invites = request.user.invites.filter(status='pending').order_by('-date_added')
+    context = {'invites': invites}
+    return render(request, 'tournaments/inbox.html', context)
+
+
+@login_required
+def accept_invite(request, invite_id):
+    # user=request.user means someone else's invite is "not found".
+    invite = get_object_or_404(Invite, id=invite_id, user=request.user)
+    if request.method == 'POST':
+        if invite.status != 'pending':
+            messages.error(request, 'This invite was already answered.')
+        else:
+            add_member(invite.tournament, request.user)
+            messages.success(request, f'You joined {invite.tournament.name}.')
+            return redirect('tournaments:tournament', tournament_id=invite.tournament.id)
+    return redirect('tournaments:inbox')
+
+
+@login_required
+def decline_invite(request, invite_id):
+    invite = get_object_or_404(Invite, id=invite_id, user=request.user)
+    if request.method == 'POST':
+        if invite.status != 'pending':
+            messages.error(request, 'This invite was already answered.')
+        else:
+            invite.status = 'declined'
+            invite.save()
+            messages.success(request, 'Invite declined.')
+    return redirect('tournaments:inbox')
 
 
 @login_required
@@ -73,7 +145,7 @@ def join(request, tournament_id):
         elif not open_for_signup(tournament):
             messages.error(request, 'Registration is closed for every division.')
         else:
-            tournament.members.add(request.user)
+            add_member(tournament, request.user)
             messages.success(request, f'You joined {tournament.name}.')
     return redirect('tournaments:tournament', tournament_id=tournament.id)
 
@@ -97,7 +169,7 @@ def add_admin(request, tournament_id):
                 form.add_error('username', 'No user with that username.')
             else:
                 tournament.admins.add(user)
-                tournament.members.add(user)
+                add_member(tournament, user)
                 messages.success(request, f'{user.username} is now an admin.')
                 return redirect('tournaments:tournament', tournament_id=tournament.id)
 
@@ -212,7 +284,7 @@ def join_with_code(request):
             if tournament is None:
                 form.add_error('code', "That code doesn't match any tournament.")
             else:
-                tournament.members.add(request.user)
+                add_member(tournament, request.user)
                 messages.success(request, f'You joined {tournament.name}.')
                 return redirect('tournaments:tournament', tournament_id=tournament.id)
 
@@ -224,7 +296,7 @@ def join_with_code(request):
 def join_tournament(request, code):
     # This is the link the director texts or emails.
     tournament = get_object_or_404(Tournament, join_code=code.upper())
-    tournament.members.add(request.user)
+    add_member(tournament, request.user)
     messages.success(request, f'You joined {tournament.name}.')
     return redirect('tournaments:tournament', tournament_id=tournament.id)
 

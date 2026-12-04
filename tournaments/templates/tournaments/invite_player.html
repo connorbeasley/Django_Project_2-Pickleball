@@ -1,0 +1,19 @@
+{% extends 'tournaments/base.html' %}
+{% load bootstrap4 %}
+{% block content %}
+<div class="form-card">
+  <p><a href="{% url 'tournaments:tournament' tournament.id %}">{{ tournament }}</a></p>
+  <h1 class="h3">Invite a player</h1>
+  <p>The invite shows up in their Inbox. They can accept or decline it.</p>
+  {% if nobody_left %}
+    <p class="text-muted">Everyone already has an invite or is in this tournament.</p>
+  {% else %}
+    <form action="{% url 'tournaments:invite_player' tournament.id %}" method="post">
+      {% csrf_token %}
+      {% bootstrap_form form %}
+      <button name="submit" class="btn btn-primary">Send invite</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournaments:tournament' tournament.id %}">Cancel</a>
+    </form>
+  {% endif %}
+</div>
+{% endblock content %}

@@ -2,9 +2,10 @@ import datetime
 import random
 import string
 
+from django.contrib.auth.models import User
 from django.utils import timezone
 
-from .models import Tournament, Game, ScrambleGame
+from .models import Tournament, Game, ScrambleGame, Invite
 
 
 def is_admin(user, tournament):
@@ -27,6 +28,28 @@ def make_join_code():
         code = ''.join(random.choice(letters) for i in range(6))
         if not Tournament.objects.filter(join_code=code).exists():
             return code
+
+
+def person_label(user):
+    # "Pat Smith (player1)", or just "player1" if they never gave a name.
+    full_name = user.get_full_name()
+    if full_name:
+        return f'{full_name} ({user.username})'
+    return user.username
+
+
+def can_invite(tournament):
+    # Users who aren't in the tournament and don't already have a waiting invite to it.
+    # (Someone who declined can be invited again.)
+    members = tournament.members.values_list('id', flat=True)
+    waiting = Invite.objects.filter(tournament=tournament, status='pending').values_list('user', flat=True)
+    return User.objects.exclude(id__in=members).exclude(id__in=waiting).order_by('username')
+
+
+def add_member(tournament, user):
+    # Add someone to the tournament, and mark their waiting invite (if any) as accepted.
+    tournament.members.add(user)
+    Invite.objects.filter(tournament=tournament, user=user, status='pending').update(status='accepted')
 
 
 def user_team_in_division(user, division):

@@ -50,6 +50,9 @@
       letter-spacing: 0.06em; font-size: 1rem; }
     .navbar-league .nav-link:hover, .navbar-league .link-button:hover { color: var(--gold); }
     .navbar-league .navbar-text { color: #b9c7bf; }
+    /* The number of waiting invites next to "Inbox" */
+    .inbox-badge { background: var(--gold); color: var(--ink); border-radius: 999px; padding: 0 0.45rem;
+                   font-size: 0.8rem; font-weight: 700; margin-left: 0.2rem; }
     /* Log out is a form button made to look like the other links */
     .link-button { background: none; border: 0; padding: 0.5rem; cursor: pointer; }
 
@@ -221,6 +224,10 @@
           <li class="nav-item"><a class="nav-link" href="{% url 'tournaments:index' %}">Tournaments</a></li>
           {% if user.is_authenticated %}
             <li class="nav-item"><a class="nav-link" href="{% url 'tournaments:join_with_code' %}">Join with a code</a></li>
+            <!-- inbox_count comes from tournaments/context_processors.py -->
+            <li class="nav-item">
+              <a class="nav-link" href="{% url 'tournaments:inbox' %}">Inbox{% if inbox_count %} <span class="inbox-badge">{{ inbox_count }}</span>{% endif %}</a>
+            </li>
           {% endif %}
         </ul>
         <ul class="navbar-nav align-items-md-center">

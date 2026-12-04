@@ -47,7 +47,8 @@ Other ties are decided one step earlier, by points (for example Ben and Pat in t
 |---|---|
 | Run multi-week leagues and one-day tournaments | One "tournament" covers both. A one-day event is just a tournament with 1 week. |
 | Different divisions (skill levels, mixed, men's, women's) | Each tournament has divisions, like "Beginner Women's doubles", each with its own teams, schedule, and standings. |
-| Let players sign up | Players join with a code or a join link, then create a team or join one as the partner. |
+| Let players sign up | Any logged-in player can click "Join this tournament". The join code and join link also work. Then they create a team or join one as the partner. |
+| Invite players by text or email | The admin can copy the join link and text or email it. The admin can also invite a user inside the app: the invite shows up in that user's Inbox (the navbar shows how many are waiting), where they accept or decline it. |
 | Let her type in teams herself | Admins can add teams by name, no player accounts needed. |
 | Build the schedule for her | One button builds a round robin for every week, so teams rotate opponents. |
 | Limit how often two teams meet in one night | Each division sets "once" or "twice" a night, and the app refuses a schedule that breaks it. |
@@ -78,7 +79,7 @@ I made these choices where the requirements didn't say. Each one can change if t
 4. "Copy week 1" copies courts and start times to the same game numbers in later weeks. It never changes who plays whom.
 5. A forfeit counts as a win for the opponent and a loss for the team that dropped out. It shows as the division's points to win to 0 (usually 11 to 0), but it adds no points or +/- in the standings, so nobody gets free points from a dropout.
 6. Spectators see new scores when they refresh the page.
-7. To invite people, the admin copies the join link and sends it herself by text or email.
+7. To invite people by text or email, the admin copies the join link and sends it herself. Invites inside the app go to the player's Inbox instead.
 8. Once a division's schedule is built, players can't sign up anymore. Admins can still add a late team until scores are entered.
 9. When players enter their own scores, the first score entered stands. Admins can always change it.
 10. Teams an admin types in don't need player accounts.

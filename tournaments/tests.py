@@ -7,10 +7,10 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 
 from .forms import TournamentForm, DivisionForm
-from .models import Tournament, Division, Team, Game, ScrambleGame
+from .models import Tournament, Division, Team, Game, ScrambleGame, Invite
 from .helpers import (is_member, make_join_code, build_schedule, build_scramble, week_of, booking,
                       slot_is_free, court_board, schedule_rounds, rank_rows, standings,
-                      can_enter_score)
+                      can_enter_score, can_invite)
 
 
 class NotFoundPageTests(TestCase):
@@ -630,3 +630,135 @@ class NameTests(TestCase):
         self.client.force_login(self.pat)
         response = self.client.get(reverse('tournaments:new_team', args=[scramble.id]))
         self.assertEqual(response.context['form'].initial['name'], 'Pat Smith')
+
+
+# Spec 21: invites and the inbox.
+class InviteTests(TestCase):
+    def setUp(self):
+        self.tournament = make_tournament()
+        self.director = User.objects.create_user(username='dana', password='testpass123',
+                                                 first_name='Dana', last_name='Hill')
+        self.tournament.admins.add(self.director)
+        self.tournament.members.add(self.director)
+        self.pat = User.objects.create_user(username='pat', password='testpass123',
+                                            first_name='Pat', last_name='Smith')
+        self.sam = User.objects.create_user(username='sam', password='testpass123')
+        self.invite_url = reverse('tournaments:invite_player', args=[self.tournament.id])
+
+    def invite(self, user, status='pending'):
+        return Invite.objects.create(tournament=self.tournament, user=user, invited_by=self.director,
+                                     status=status)
+
+    def messages_of(self, response):
+        return [str(m) for m in response.context['messages']]
+
+    def test_admin_sends_invite(self):
+        self.client.force_login(self.director)
+        response = self.client.post(self.invite_url, {'user': self.pat.id}, follow=True)
+        invite = Invite.objects.get(user=self.pat)
+        self.assertEqual((invite.status, invite.invited_by), ('pending', self.director))
+        self.assertIn('Invite sent to Pat Smith (pat).', self.messages_of(response))
+
+    def test_list_leaves_out_members_and_waiting_invites(self):
+        self.tournament.members.add(self.sam)
+        outsider = User.objects.create_user(username='outsider', password='testpass123')
+        declined = User.objects.create_user(username='declined', password='testpass123')
+        self.invite(self.pat)
+        self.invite(declined, status='declined')
+        self.assertEqual(list(can_invite(self.tournament)), [declined, outsider])
+
+    def test_reinvite_after_decline(self):
+        old = self.invite(self.pat, status='declined')
+        self.client.force_login(self.director)
+        self.client.post(self.invite_url, {'user': self.pat.id})
+        self.assertEqual(Invite.objects.filter(user=self.pat).count(), 1)
+        old.refresh_from_db()
+        self.assertEqual(old.status, 'pending')
+
+    def test_only_admins_invite(self):
+        response = self.client.post(self.invite_url, {'user': self.pat.id})
+        self.assertIn('/users/login/', response.url)
+        self.client.force_login(self.sam)
+        response = self.client.post(self.invite_url, {'user': self.pat.id})
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Invite.objects.exists())
+
+    def test_inbox_lists_invite(self):
+        self.invite(self.pat)
+        self.client.force_login(self.pat)
+        response = self.client.get(reverse('tournaments:inbox'))
+        self.assertContains(response, 'Test Night')
+        self.assertContains(response, 'Invited by')
+        self.assertContains(response, 'Dana Hill (dana)')
+
+    def test_accept(self):
+        invite = self.invite(self.pat)
+        self.client.force_login(self.pat)
+        response = self.client.post(reverse('tournaments:accept_invite', args=[invite.id]))
+        self.assertRedirects(response, reverse('tournaments:tournament', args=[self.tournament.id]))
+        invite.refresh_from_db()
+        self.assertEqual(invite.status, 'accepted')
+        self.assertTrue(is_member(self.pat, self.tournament))
+
+    def test_decline(self):
+        invite = self.invite(self.pat)
+        self.client.force_login(self.pat)
+        self.client.post(reverse('tournaments:decline_invite', args=[invite.id]))
+        invite.refresh_from_db()
+        self.assertEqual(invite.status, 'declined')
+        self.assertFalse(is_member(self.pat, self.tournament))
+
+    def test_get_changes_nothing(self):
+        invite = self.invite(self.pat)
+        self.client.force_login(self.pat)
+        self.client.get(reverse('tournaments:accept_invite', args=[invite.id]))
+        self.client.get(reverse('tournaments:decline_invite', args=[invite.id]))
+        invite.refresh_from_db()
+        self.assertEqual(invite.status, 'pending')
+        self.assertFalse(is_member(self.pat, self.tournament))
+
+    def test_someone_elses_invite(self):
+        invite = self.invite(self.pat)
+        self.client.force_login(self.sam)
+        response = self.client.post(reverse('tournaments:accept_invite', args=[invite.id]))
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(is_member(self.sam, self.tournament))
+
+    def test_answering_twice(self):
+        invite = self.invite(self.pat, status='declined')
+        self.client.force_login(self.pat)
+        response = self.client.post(reverse('tournaments:accept_invite', args=[invite.id]), follow=True)
+        self.assertIn('This invite was already answered.', self.messages_of(response))
+        self.assertFalse(is_member(self.pat, self.tournament))
+
+    def test_joining_with_code_clears_invite(self):
+        invite = self.invite(self.pat)
+        self.client.force_login(self.pat)
+        self.client.post(reverse('tournaments:join_with_code'), {'code': self.tournament.join_code})
+        invite.refresh_from_db()
+        self.assertEqual(invite.status, 'accepted')
+
+    def test_empty_inbox(self):
+        self.client.force_login(self.pat)
+        self.assertContains(self.client.get(reverse('tournaments:inbox')), 'No invites right now.')
+
+    def test_navbar_count(self):
+        self.client.force_login(self.pat)
+        home = reverse('tournaments:index')
+        self.assertNotContains(self.client.get(home), '<span class="inbox-badge">')
+        self.invite(self.pat)
+        self.assertContains(self.client.get(home), '<span class="inbox-badge">1</span>')
+
+    def test_tournament_page_invite_list(self):
+        self.invite(self.pat)
+        url = reverse('tournaments:tournament', args=[self.tournament.id])
+        self.assertNotContains(self.client.get(url), 'Pat Smith (pat)')
+        self.client.force_login(self.director)
+        response = self.client.get(url)
+        self.assertContains(response, 'Pat Smith (pat)')
+        self.assertContains(response, 'Waiting')
+
+    def test_deleting_tournament_deletes_invites(self):
+        self.invite(self.pat)
+        self.tournament.delete()
+        self.assertFalse(Invite.objects.exists())
