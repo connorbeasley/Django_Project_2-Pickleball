@@ -751,3 +751,65 @@ def enter_scramble_score(request, game_id):
 
     context = {'game': game, 'form': form}
     return render(request, 'tournaments/enter_scramble_score.html', context)
+
+
+@login_required
+def leave_team(request, team_id):
+    team = get_object_or_404(Team, id=team_id)
+    division = team.division
+    # Only someone on the team can leave it.
+    if request.user != team.captain and request.user != team.partner:
+        raise Http404
+    if request.method == 'POST':
+        if registration_closed(division):
+            messages.error(request, 'The schedule is built, so ask an admin to make changes.')
+        elif request.user == team.partner:
+            team.partner = None
+            team.save()
+            messages.success(request, f'You left {team.name}.')
+        elif team.partner:
+            # The captain leaves, so the partner takes over the team and its spot.
+            team.captain = team.partner
+            team.partner = None
+            team.save()
+            messages.success(request, f'You left {team.name}. Your partner is now the captain.')
+        else:
+            # A captain on their own (or a scramble player): the team goes and the spot opens up.
+            name = team.name
+            team.delete()
+            messages.success(request, f'You left. {name} was removed.')
+    return redirect('tournaments:division', division_id=division.id)
+
+
+@login_required
+def remove_partner(request, team_id):
+    team = get_object_or_404(Team, id=team_id)
+    # Only the captain can remove a partner.
+    if request.user != team.captain:
+        raise Http404
+    if request.method == 'POST':
+        if registration_closed(team.division):
+            messages.error(request, 'The schedule is built, so ask an admin to make changes.')
+        elif team.partner is None:
+            messages.error(request, "There's no partner to remove.")
+        else:
+            team.partner = None
+            team.save()
+            messages.success(request, 'Partner removed.')
+    return redirect('tournaments:division', division_id=team.division.id)
+
+
+@login_required
+def leave_tournament(request, tournament_id):
+    tournament = get_object_or_404(Tournament, id=tournament_id)
+    if request.method == 'POST':
+        if not is_member(request.user, tournament):
+            messages.info(request, "You're not in this tournament.")
+        elif is_admin(request.user, tournament):
+            messages.error(request, "Admins can't leave their own tournament.")
+        elif on_team_in_tournament(request.user, tournament):
+            messages.error(request, 'Leave your team first.')
+        else:
+            tournament.members.remove(request.user)
+            messages.success(request, f'You left {tournament.name}.')
+    return redirect('tournaments:tournament', tournament_id=tournament.id)

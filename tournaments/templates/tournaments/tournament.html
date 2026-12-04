@@ -25,6 +25,12 @@
       <!-- Joining: one click for anyone logged in. The code and link are other ways in. -->
       {% if user_is_member %}
         <span class="eyebrow">You're in this tournament.</span>
+        {% if not user_is_admin %}
+          <form action="{% url 'tournaments:leave_tournament' tournament.id %}" method="post" class="d-inline ml-2">
+            {% csrf_token %}
+            <button name="submit" class="btn btn-outline-light btn-sm">Leave tournament</button>
+          </form>
+        {% endif %}
       {% elif user.is_authenticated %}
         {% if open_signup %}
           <form action="{% url 'tournaments:join' tournament.id %}" method="post">

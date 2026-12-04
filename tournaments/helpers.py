@@ -663,3 +663,9 @@ def schedule_preview(division):
     if not preview['too_many']:
         preview['low'], preview['high'] = games_per_team(teams, num_weeks, division.games_per_week)
     return preview
+
+
+def on_team_in_tournament(user, tournament):
+    # True if the user is captain or partner of any team in this tournament.
+    return Team.objects.filter(division__tournament=tournament).filter(
+        Q(captain=user) | Q(partner=user)).exists()

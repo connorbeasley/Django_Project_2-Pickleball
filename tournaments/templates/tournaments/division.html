@@ -43,7 +43,16 @@
       {% endif %}
       <ul class="list-group">
         {% for team in teams %}
-          <li class="list-group-item">{{ team.name }}</li>
+          <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+            <span>{{ team.name }}</span>
+            {% if team.captain == user and not closed %}
+              <!-- A player can take themselves off the list until the schedule is built -->
+              <form action="{% url 'tournaments:leave_team' team.id %}" method="post" class="d-inline">
+                {% csrf_token %}
+                <button name="submit" class="btn btn-sm btn-outline-secondary">Leave</button>
+              </form>
+            {% endif %}
+          </li>
         {% empty %}
           <li class="list-group-item">No players yet.</li>
         {% endfor %}
@@ -82,6 +91,19 @@
                   {% csrf_token %}
                   <button name="submit" class="btn btn-sm btn-outline-secondary">Join as partner</button>
                 </form>
+              {% endif %}
+              {% if team == user_team and not closed %}
+                <!-- Until the schedule is built, players can leave, and captains can remove a partner -->
+                <form action="{% url 'tournaments:leave_team' team.id %}" method="post" class="d-inline">
+                  {% csrf_token %}
+                  <button name="submit" class="btn btn-sm btn-outline-secondary">Leave team</button>
+                </form>
+                {% if team.captain == user and team.partner %}
+                  <form action="{% url 'tournaments:remove_partner' team.id %}" method="post" class="d-inline">
+                    {% csrf_token %}
+                    <button name="submit" class="btn btn-sm btn-outline-secondary">Remove partner</button>
+                  </form>
+                {% endif %}
               {% endif %}
               {% if user_is_admin and not team.dropped %}
                 <a class="btn btn-sm btn-outline-danger" href="{% url 'tournaments:drop_team' team.id %}">Drop</a>

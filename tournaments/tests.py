@@ -935,3 +935,114 @@ class Spec22FixTests(TestCase):
                                     {'username': 'co'})
         self.assertContains(response, 'co is already an admin.')
         self.assertEqual(self.tournament.admins.filter(id=self.coadmin.id).count(), 1)
+
+
+# Spec 23: leaving a team or a tournament.
+class LeaveTests(TestCase):
+    def setUp(self):
+        self.tournament = make_tournament()
+        self.director = User.objects.create_user(username='dana', password='testpass123')
+        self.tournament.admins.add(self.director)
+        self.tournament.members.add(self.director)
+        self.cap = User.objects.create_user(username='cap', password='testpass123')
+        self.mate = User.objects.create_user(username='mate', password='testpass123')
+        self.tournament.members.add(self.cap, self.mate)
+        self.division = Division.objects.create(tournament=self.tournament, level='beginner',
+                                                format='mixed', max_teams=4, games_per_week=2)
+        self.team = Team.objects.create(division=self.division, name='Our Team', captain=self.cap,
+                                        partner=self.mate)
+        self.leave_url = reverse('tournaments:leave_team', args=[self.team.id])
+        self.division_url = reverse('tournaments:division', args=[self.division.id])
+
+    def build_schedule_for_test(self):
+        other = Team.objects.create(division=self.division, name='Other Team')
+        Game.objects.create(division=self.division, week=1, game_number=1, team1=self.team, team2=other)
+
+    def test_partner_leaves(self):
+        self.client.force_login(self.mate)
+        self.client.post(self.leave_url)
+        self.team.refresh_from_db()
+        self.assertEqual((self.team.captain, self.team.partner), (self.cap, None))
+
+    def test_captain_leaves_partner_takes_over(self):
+        self.client.force_login(self.cap)
+        self.client.post(self.leave_url)
+        self.team.refresh_from_db()
+        self.assertEqual((self.team.captain, self.team.partner), (self.mate, None))
+
+    def test_solo_captain_leaves(self):
+        self.team.partner = None
+        self.team.save()
+        self.client.force_login(self.cap)
+        self.client.post(self.leave_url)
+        self.assertFalse(Team.objects.filter(id=self.team.id).exists())
+
+    def test_scramble_player_leaves(self):
+        scramble = Division.objects.create(tournament=self.tournament, level='beginner',
+                                           format='scramble', max_teams=8, games_per_week=1)
+        player = Team.objects.create(division=scramble, name='Cap', captain=self.cap)
+        self.client.force_login(self.cap)
+        self.client.post(reverse('tournaments:leave_team', args=[player.id]))
+        self.assertFalse(Team.objects.filter(id=player.id).exists())
+
+    def test_remove_partner(self):
+        self.client.force_login(self.cap)
+        url = reverse('tournaments:remove_partner', args=[self.team.id])
+        self.client.post(url)
+        self.team.refresh_from_db()
+        self.assertIsNone(self.team.partner)
+        response = self.client.post(url, follow=True)
+        self.assertIn("There's no partner to remove.", [str(m) for m in response.context['messages']])
+
+    def test_refused_after_schedule(self):
+        self.build_schedule_for_test()
+        self.client.force_login(self.mate)
+        self.client.post(self.leave_url)
+        self.team.refresh_from_db()
+        self.assertEqual(self.team.partner, self.mate)
+
+    def test_get_changes_nothing(self):
+        self.client.force_login(self.mate)
+        self.client.get(self.leave_url)
+        self.team.refresh_from_db()
+        self.assertEqual(self.team.partner, self.mate)
+
+    def test_strangers_get_404(self):
+        stranger = User.objects.create_user(username='stranger', password='testpass123')
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.post(self.leave_url).status_code, 404)
+        self.client.force_login(self.mate)
+        url = reverse('tournaments:remove_partner', args=[self.team.id])
+        self.assertEqual(self.client.post(url).status_code, 404)
+
+    def test_leave_tournament(self):
+        url = reverse('tournaments:leave_tournament', args=[self.tournament.id])
+        loner = User.objects.create_user(username='loner', password='testpass123')
+        self.tournament.members.add(loner)
+        Invite.objects.create(tournament=self.tournament, user=loner, status='pending')
+        self.client.force_login(loner)
+        self.client.post(url)
+        self.assertFalse(is_member(loner, self.tournament))
+        self.assertEqual(Invite.objects.get(user=loner).status, 'pending')
+
+    def test_leave_tournament_refused(self):
+        url = reverse('tournaments:leave_tournament', args=[self.tournament.id])
+        self.client.force_login(self.cap)
+        response = self.client.post(url, follow=True)
+        self.assertIn('Leave your team first.', [str(m) for m in response.context['messages']])
+        self.assertTrue(is_member(self.cap, self.tournament))
+        self.client.force_login(self.director)
+        self.client.post(url)
+        self.assertTrue(is_member(self.director, self.tournament))
+
+    def test_buttons_show_to_the_right_people(self):
+        self.client.force_login(self.cap)
+        page = self.client.get(self.division_url)
+        self.assertContains(page, 'Leave team')
+        self.assertContains(page, 'Remove partner')
+        self.client.force_login(self.mate)
+        page = self.client.get(self.division_url)
+        self.assertContains(page, 'Leave team')
+        self.assertNotContains(page, 'Remove partner')
+        self.build_schedule_for_test()
+        self.assertNotContains(self.client.get(self.division_url), 'Leave team')
