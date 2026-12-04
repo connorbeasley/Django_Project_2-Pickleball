@@ -2,12 +2,22 @@
 {% block content %}
 <div class="form-card">
   <p><a href="{% url 'tournaments:division' team.division.id %}">{{ team.division }}</a></p>
-  <h1 class="h3">Drop {{ team.name }}?</h1>
-  <p>Their remaining games become forfeits. This can't be undone here.</p>
-  <form action="{% url 'tournaments:drop_team' team.id %}" method="post" class="d-inline">
-    {% csrf_token %}
-    <button name="submit" class="btn btn-danger">Drop team</button>
-  </form>
+  {% if no_schedule %}
+    <!-- No games yet, so dropping just removes the team -->
+    <h1 class="h3">Remove {{ team.name }}?</h1>
+    <p>There's no schedule yet, so {{ team.name }} will be removed and the spot opens up.</p>
+    <form action="{% url 'tournaments:drop_team' team.id %}" method="post" class="d-inline">
+      {% csrf_token %}
+      <button name="submit" class="btn btn-danger">Remove team</button>
+    </form>
+  {% else %}
+    <h1 class="h3">Drop {{ team.name }}?</h1>
+    <p>Their remaining games become forfeits. This can't be undone here.</p>
+    <form action="{% url 'tournaments:drop_team' team.id %}" method="post" class="d-inline">
+      {% csrf_token %}
+      <button name="submit" class="btn btn-danger">Drop team</button>
+    </form>
+  {% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournaments:division' team.division.id %}">Cancel</a>
 </div>
 {% endblock content %}

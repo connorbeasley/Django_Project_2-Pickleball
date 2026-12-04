@@ -1,0 +1,30 @@
+{# One game on the My games page (included from my_games.html) #}
+<div class="fixture">
+  <span class="date-block">
+    <span class="month">{{ game.date|date:"M" }}</span>
+    <span class="day">{{ game.date|date:"j" }}</span>
+  </span>
+  <span>
+    <span class="fixture-meta">
+      {% if game.start_time %}{{ game.start_time|time:"g:i A" }}{% if game.court %} · Court {{ game.court }}{% endif %}{% else %}Time not set{% endif %}
+      · <a href="{% url 'tournaments:division' game.division.id %}">{{ game.division.tournament }} · {{ game.division }}</a>
+    </span><br>
+    {% if game.kind == 'scramble' %}
+      {{ game.a1 }} and {{ game.a2 }} <strong class="score">{{ game.a_score|default_if_none:"" }}</strong>
+      vs {{ game.b1 }} and {{ game.b2 }} <strong class="score">{{ game.b_score|default_if_none:"" }}</strong>
+    {% else %}
+      {{ game.team1 }} <strong class="score">{{ game.team1_score|default_if_none:"" }}</strong>
+      vs {{ game.team2 }} <strong class="score">{{ game.team2_score|default_if_none:"" }}</strong>
+      {% if game.forfeit %}<span class="tag">forfeit</span>{% endif %}
+    {% endif %}
+  </span>
+  {% if game.can_score %}
+    <span class="ml-auto">
+      {% if game.kind == 'scramble' %}
+        <a class="btn btn-gold btn-sm" href="{% url 'tournaments:enter_scramble_score' game.id %}">{% if game.scored %}Edit score{% else %}Enter score{% endif %}</a>
+      {% else %}
+        <a class="btn btn-gold btn-sm" href="{% url 'tournaments:enter_score' game.id %}">{% if game.scored %}Edit score{% else %}Enter score{% endif %}</a>
+      {% endif %}
+    </span>
+  {% endif %}
+</div>

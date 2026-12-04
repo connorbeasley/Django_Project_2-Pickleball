@@ -8,6 +8,7 @@ urlpatterns = [
     path('tournaments/<int:tournament_id>/', views.tournament, name='tournament'),
     path('tournaments/<int:tournament_id>/join/', views.join, name='join'),
     path('tournaments/<int:tournament_id>/invite/', views.invite_player, name='invite_player'),
+    path('my-games/', views.my_games, name='my_games'),
     path('inbox/', views.inbox, name='inbox'),
     path('invites/<int:invite_id>/accept/', views.accept_invite, name='accept_invite'),
     path('invites/<int:invite_id>/decline/', views.decline_invite, name='decline_invite'),

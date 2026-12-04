@@ -3,9 +3,10 @@ import random
 import string
 
 from django.contrib.auth.models import User
+from django.db.models import Q
 from django.utils import timezone
 
-from .models import Tournament, Game, ScrambleGame, Invite
+from .models import Tournament, Team, Game, ScrambleGame, Invite
 
 
 def is_admin(user, tournament):
@@ -607,3 +608,58 @@ def court_board(games, num_courts):
     for time in sorted(rows):
         board_rows.append({'time': time, 'cells': rows[time]})
     return {'courts': courts, 'rows': board_rows, 'unplaced': unplaced}
+
+
+def games_for_user(user):
+    # Every game this user plays in (doubles and scramble), split into (upcoming, played).
+    # Q(...) | Q(...) means "or" in a filter.
+    teams = Team.objects.filter(Q(captain=user) | Q(partner=user))
+    games = []
+    for game in Game.objects.filter(Q(team1__in=teams) | Q(team2__in=teams)):
+        game.kind = 'doubles'
+        game.scored = game.team1_score is not None
+        game.can_score = can_enter_score(user, game)
+        games.append(game)
+    scramble_games = ScrambleGame.objects.filter(Q(a1__in=teams) | Q(a2__in=teams) |
+                                                 Q(b1__in=teams) | Q(b2__in=teams))
+    for game in scramble_games:
+        game.kind = 'scramble'
+        game.scored = game.a_score is not None
+        game.can_score = can_enter_scramble_score(user, game)
+        games.append(game)
+    # Sort by date, then time. Games with no time yet go last in their day.
+    games.sort(key=lambda game: (game.date(), game.start_time or datetime.time.max))
+    upcoming = [game for game in games if not game.scored]
+    played = [game for game in games if game.scored]
+    # Most recent first.
+    played.reverse()
+    return upcoming, played
+
+
+def games_per_team(teams, num_weeks, games_per_week):
+    # The fewest and most games any team plays in one night, using the schedule a build would make.
+    counts = {}
+    for week in range(1, num_weeks + 1):
+        for team in teams:
+            counts[(week, team.id)] = 0
+    for week, number, team1, team2 in build_schedule(teams, num_weeks, games_per_week):
+        counts[(week, team1.id)] += 1
+        counts[(week, team2.id)] += 1
+    return min(counts.values()), max(counts.values())
+
+
+def schedule_preview(division):
+    # What "Build schedule" would make, for the note in the admin tools. None if it can't build yet.
+    # Teams in id order, the same as generate_schedule, so the preview matches the real build.
+    teams = list(division.team_set.filter(dropped=False).order_by('id'))
+    n = len(teams)
+    if division.format == 'scramble' or n < 2:
+        return None
+    pairs = n * (n - 1) // 2
+    most = pairs * division.max_meetings_per_night
+    num_weeks = division.tournament.num_weeks
+    preview = {'games': division.games_per_week, 'total': division.games_per_week * num_weeks,
+               'full_round_robin': pairs, 'most': most, 'too_many': division.games_per_week > most}
+    if not preview['too_many']:
+        preview['low'], preview['high'] = games_per_team(teams, num_weeks, division.games_per_week)
+    return preview

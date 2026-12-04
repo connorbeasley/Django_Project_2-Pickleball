@@ -1,6 +1,8 @@
 {% extends 'tournaments/base.html' %}
 {% block title %}{{ division }} · {{ division.tournament }} · Waco Regional Pickleball{% endblock title %}
 {% block container_class %}mb-4{% endblock container_class %}
+{# Reload the page once an hour (3600 seconds) so people following along see new scores. No JavaScript. #}
+{% block head_extra %}<meta http-equiv="refresh" content="3600">{% endblock head_extra %}
 
 {% block banner %}
   <div class="page-banner">
@@ -99,10 +101,15 @@
     {% if user_is_admin %}
       <div class="admin-tools">
         <span class="label">Admin tools</span>
-        <form action="{% url 'tournaments:generate_schedule' division.id %}" method="post" class="d-inline">
-          {% csrf_token %}
-          <button name="submit" class="btn btn-gold btn-sm">{% if has_games %}Rebuild schedule{% else %}Build schedule{% endif %}</button>
-        </form>
+        {% if has_games %}
+          <!-- Rebuilding wipes the games, so this goes to a confirm page first -->
+          <a class="btn btn-gold btn-sm" href="{% url 'tournaments:generate_schedule' division.id %}">Rebuild schedule</a>
+        {% else %}
+          <form action="{% url 'tournaments:generate_schedule' division.id %}" method="post" class="d-inline">
+            {% csrf_token %}
+            <button name="submit" class="btn btn-gold btn-sm">Build schedule</button>
+          </form>
+        {% endif %}
         {% if has_games %}
           <a class="btn btn-outline-secondary btn-sm" href="{% url 'tournaments:auto_times' division.id %}">Auto-fill times</a>
           <form action="{% url 'tournaments:auto_courts' division.id %}" method="post" class="d-inline">
@@ -115,6 +122,22 @@
               <button name="submit" class="btn btn-outline-secondary btn-sm">Copy week 1 to all weeks</button>
             </form>
           {% endif %}
+        {% endif %}
+        <!-- What building makes, so the director can check her settings first -->
+        {% if preview %}
+          <p class="table-note mt-2 mb-0">
+            {% if preview.too_many %}
+              Too many games: with these teams, a night can have at most {{ preview.most }}.
+            {% else %}
+              Building makes {{ preview.games }} game{{ preview.games|pluralize }} a night ({{ preview.total }} in all).
+              {% if preview.low == preview.high %}
+                Each team plays {{ preview.low }} game{{ preview.low|pluralize }} a night.
+              {% else %}
+                Teams play {{ preview.low }} to {{ preview.high }} games a night.
+              {% endif %}
+            {% endif %}
+            A full round robin is {{ preview.full_round_robin }} game{{ preview.full_round_robin|pluralize }} a night.
+          </p>
         {% endif %}
       </div>
     {% endif %}

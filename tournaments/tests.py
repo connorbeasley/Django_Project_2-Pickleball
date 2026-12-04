@@ -10,7 +10,7 @@ from .forms import TournamentForm, DivisionForm
 from .models import Tournament, Division, Team, Game, ScrambleGame, Invite
 from .helpers import (is_member, make_join_code, build_schedule, build_scramble, week_of, booking,
                       slot_is_free, court_board, schedule_rounds, rank_rows, standings,
-                      can_enter_score, can_invite)
+                      can_enter_score, can_invite, games_per_team)
 
 
 class NotFoundPageTests(TestCase):
@@ -762,3 +762,176 @@ class InviteTests(TestCase):
         self.invite(self.pat)
         self.tournament.delete()
         self.assertFalse(Invite.objects.exists())
+
+
+# Spec 22: My games, hourly reload, rebuild confirm, preview, and small fixes.
+class GamesPerTeamTests(TestCase):
+    def test_counts(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 2)
+        teams = list(division.team_set.order_by('id'))
+        self.assertEqual(games_per_team(teams, 1, 2), (1, 1))
+        self.assertEqual(games_per_team(teams, 1, 3), (1, 2))
+
+
+class MyGamesTests(TestCase):
+    def setUp(self):
+        # Week 1 is today, so players are allowed to enter scores.
+        self.tournament = Tournament.objects.create(name='Tonight', start_date=timezone.localdate(),
+                                                    num_weeks=1, players_enter_scores=True,
+                                                    join_code=make_join_code())
+        self.division = make_division(self.tournament, 4, 3)
+        self.scramble = make_scramble(self.tournament, 4)
+        self.player = User.objects.create_user(username='pat', password='testpass123')
+        team = self.division.team_set.order_by('id').first()
+        team.captain = self.player
+        team.save()
+        me = self.scramble.team_set.order_by('id').first()
+        me.captain = self.player
+        me.save()
+        self.url = reverse('tournaments:my_games')
+
+    def test_lists_doubles_and_scramble(self):
+        self.client.force_login(self.player)
+        response = self.client.get(self.url)
+        kinds = {game.kind for game in response.context['upcoming']}
+        self.assertEqual(kinds, {'doubles', 'scramble'})
+        self.assertEqual(response.context['played'], [])
+        self.assertContains(response, 'Enter score')
+
+    def test_played_after_score(self):
+        game = Game.objects.filter(team1__captain=self.player).first()
+        game.team1_score, game.team2_score = 11, 5
+        game.save()
+        self.client.force_login(self.player)
+        response = self.client.get(self.url)
+        self.assertEqual(response.context['played'], [game])
+
+    def test_no_teams(self):
+        other = User.objects.create_user(username='other', password='testpass123')
+        self.client.force_login(other)
+        self.assertContains(self.client.get(self.url), "You're not on any teams yet.")
+
+    def test_logged_out(self):
+        self.assertIn('/users/login/', self.client.get(self.url).url)
+
+
+class Spec22FixTests(TestCase):
+    def setUp(self):
+        self.boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.coadmin = User.objects.create_user(username='co', password='testpass123')
+        self.tournament = make_tournament()
+        self.tournament.admins.add(self.coadmin)
+        self.division = make_division(self.tournament, 4, 3)
+        self.division_url = reverse('tournaments:division', args=[self.division.id])
+
+    def test_hourly_reload_on_division_only(self):
+        tag = '<meta http-equiv="refresh" content="3600">'
+        self.assertContains(self.client.get(self.division_url), tag)
+        self.assertNotContains(self.client.get(reverse('tournaments:index')), tag)
+
+    def test_rebuild_asks_first(self):
+        self.client.force_login(self.boss)
+        url = reverse('tournaments:generate_schedule', args=[self.division.id])
+        ids = set(self.division.game_set.values_list('id', flat=True))
+        response = self.client.get(url)
+        self.assertContains(response, 'Rebuild the schedule?')
+        self.assertEqual(set(self.division.game_set.values_list('id', flat=True)), ids)
+        self.client.post(url)
+        self.assertNotEqual(set(self.division.game_set.values_list('id', flat=True)), ids)
+
+    def test_get_with_no_games_redirects(self):
+        self.division.game_set.all().delete()
+        self.client.force_login(self.boss)
+        response = self.client.get(reverse('tournaments:generate_schedule', args=[self.division.id]))
+        self.assertRedirects(response, self.division_url)
+
+    def test_preview_for_admins_only(self):
+        self.assertNotContains(self.client.get(self.division_url), 'Building makes')
+        self.client.force_login(self.boss)
+        response = self.client.get(self.division_url)
+        self.assertContains(response, 'Building makes 3 games a night')
+        self.assertContains(response, 'Teams play 1 to 2 games a night.')
+        self.assertContains(response, 'A full round robin is 6 games a night.')
+
+    def test_editing_a_forfeit_clears_the_tag(self):
+        game = self.division.game_set.first()
+        game.team1_score, game.team2_score, game.forfeit = 11, 0, True
+        game.save()
+        self.client.force_login(self.boss)
+        self.client.post(reverse('tournaments:enter_score', args=[game.id]),
+                         {'team1_score': 11, 'team2_score': 7})
+        game.refresh_from_db()
+        self.assertFalse(game.forfeit)
+        self.assertEqual(game.team2_score, 7)
+
+    def test_duplicate_team_names(self):
+        self.division.game_set.all().delete()
+        self.division.max_teams = 8
+        self.division.save()
+        self.client.force_login(self.boss)
+        url = reverse('tournaments:new_team', args=[self.division.id])
+        existing = self.division.team_set.first().name
+        response = self.client.post(url, {'name': existing.upper()})
+        self.assertContains(response, 'A team with that name already exists in this division.')
+        self.client.post(url, {'name': 'Brand New'})
+        self.assertTrue(self.division.team_set.filter(name='Brand New').exists())
+
+    def test_duplicate_scramble_names(self):
+        scramble = make_scramble(self.tournament, 4)
+        scramble.scramblegame_set.all().delete()
+        scramble.max_teams = 8
+        scramble.save()
+        self.client.force_login(self.boss)
+        response = self.client.post(reverse('tournaments:new_team', args=[scramble.id]), {'name': 'p0'})
+        self.assertContains(response, 'A player with that name is already signed up.')
+
+    def test_drop_before_schedule_removes_team(self):
+        self.division.game_set.all().delete()
+        team = self.division.team_set.first()
+        self.client.force_login(self.boss)
+        url = reverse('tournaments:drop_team', args=[team.id])
+        self.assertContains(self.client.get(url), "There's no schedule yet")
+        self.client.post(url)
+        self.assertFalse(Team.objects.filter(id=team.id).exists())
+
+    def test_drop_with_schedule_forfeits(self):
+        team = self.division.team_set.first()
+        self.client.force_login(self.boss)
+        self.client.post(reverse('tournaments:drop_team', args=[team.id]))
+        team.refresh_from_db()
+        self.assertTrue(team.dropped)
+        self.assertTrue(self.division.game_set.filter(forfeit=True).exists())
+
+    def test_coadmin_raises_max_teams(self):
+        url = reverse('tournaments:edit_max_teams', args=[self.division.id])
+        outsider = User.objects.create_user(username='out', password='testpass123')
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.coadmin)
+        self.client.post(url, {'max_teams': 6})
+        self.division.refresh_from_db()
+        self.assertEqual(self.division.max_teams, 6)
+
+    def test_no_raise_after_scores(self):
+        game = self.division.game_set.first()
+        game.team1_score, game.team2_score = 11, 4
+        game.save()
+        self.client.force_login(self.coadmin)
+        response = self.client.post(reverse('tournaments:edit_max_teams', args=[self.division.id]),
+                                    {'max_teams': 6})
+        self.assertRedirects(response, self.division_url)
+        self.division.refresh_from_db()
+        self.assertEqual(self.division.max_teams, 4)
+
+    def test_full_division_sends_admin_to_raise_page(self):
+        self.client.force_login(self.coadmin)
+        response = self.client.get(reverse('tournaments:new_team', args=[self.division.id]))
+        self.assertRedirects(response, reverse('tournaments:edit_max_teams', args=[self.division.id]))
+
+    def test_add_admin_twice(self):
+        self.client.force_login(self.boss)
+        response = self.client.post(reverse('tournaments:add_admin', args=[self.tournament.id]),
+                                    {'username': 'co'})
+        self.assertContains(response, 'co is already an admin.')
+        self.assertEqual(self.tournament.admins.filter(id=self.coadmin.id).count(), 1)

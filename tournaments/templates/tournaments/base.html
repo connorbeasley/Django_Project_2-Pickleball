@@ -193,6 +193,8 @@
     .site-footer { background: var(--green); color: #b9c7bf; padding: 1.25rem 0; margin-top: 3rem; font-size: 0.9rem; }
     .site-footer strong { color: #fff; font-family: 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
   </style>
+  <!-- Pages can add extra tags here (the division page adds an hourly reload) -->
+  {% block head_extra %}{% endblock head_extra %}
 </head>
 <body>
   <nav class="navbar navbar-expand-md navbar-dark navbar-league">
@@ -224,6 +226,7 @@
           <li class="nav-item"><a class="nav-link" href="{% url 'tournaments:index' %}">Tournaments</a></li>
           {% if user.is_authenticated %}
             <li class="nav-item"><a class="nav-link" href="{% url 'tournaments:join_with_code' %}">Join with a code</a></li>
+            <li class="nav-item"><a class="nav-link" href="{% url 'tournaments:my_games' %}">My games</a></li>
             <!-- inbox_count comes from tournaments/context_processors.py -->
             <li class="nav-item">
               <a class="nav-link" href="{% url 'tournaments:inbox' %}">Inbox{% if inbox_count %} <span class="inbox-badge">{{ inbox_count }}</span>{% endif %}</a>

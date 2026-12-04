@@ -1,0 +1,14 @@
+{% extends 'tournaments/base.html' %}
+{% block content %}
+<div class="form-card">
+  <p><a href="{% url 'tournaments:division' division.id %}">{{ division }}</a></p>
+  <h1 class="h3">Rebuild the schedule?</h1>
+  <p>This deletes all {{ game_count }} game{{ game_count|pluralize }} and their times and courts,
+     then builds a new schedule.</p>
+  <form action="{% url 'tournaments:generate_schedule' division.id %}" method="post" class="d-inline">
+    {% csrf_token %}
+    <button name="submit" class="btn btn-gold">Rebuild schedule</button>
+  </form>
+  <a class="btn btn-outline-secondary" href="{% url 'tournaments:division' division.id %}">Cancel</a>
+</div>
+{% endblock content %}

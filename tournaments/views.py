@@ -101,6 +101,14 @@ def invite_player(request, tournament_id):
 
 
 @login_required
+def my_games(request):
+    # Every game this player is in, across all tournaments.
+    upcoming, played = games_for_user(request.user)
+    context = {'upcoming': upcoming, 'played': played}
+    return render(request, 'tournaments/my_games.html', context)
+
+
+@login_required
 def inbox(request):
     # This user's waiting invites, newest first.
     invites = request.user.invites.filter(status='pending').order_by('-date_added')
@@ -167,6 +175,8 @@ def add_admin(request, tournament_id):
             user = User.objects.filter(username=form.cleaned_data['username']).first()
             if user is None:
                 form.add_error('username', 'No user with that username.')
+            elif tournament.admins.filter(id=user.id).exists():
+                form.add_error('username', f'{person_label(user)} is already an admin.')
             else:
                 tournament.admins.add(user)
                 add_member(tournament, user)
@@ -264,6 +274,8 @@ def division(request, division_id):
         'closed': registration_closed(division),
         'boards': boards,
         'has_games': len(games) > 0,
+        # What "Build schedule" would make (shown to admins). None for scramble or under 2 teams.
+        'preview': schedule_preview(division),
         'standings_rows': standings_rows,
     }
     return render(request, 'tournaments/division.html', context)
@@ -317,8 +329,8 @@ def new_team(request, division_id):
         messages.error(request, 'Scores have been entered, so no more teams can be added.')
         return redirect('tournaments:division', division_id=division.id)
     if division.team_set.count() >= division.max_teams:
-        # The superuser gets a chance to raise the limit instead of a dead end.
-        if request.user.is_superuser:
+        # Admins get a chance to raise the limit instead of a dead end.
+        if user_is_admin:
             messages.info(request, 'This division is full. Raise max teams to add another team.')
             return redirect('tournaments:edit_max_teams', division_id=division.id)
         messages.error(request, 'This division is full.')
@@ -338,16 +350,23 @@ def new_team(request, division_id):
         # POST: save what the user typed
         form = TeamForm(data=request.POST)
         if form.is_valid():
-            new_team = form.save(commit=False)
-            new_team.division = division
-            # An admin is typing in someone else's team, so only players become captain.
-            if not user_is_admin:
-                new_team.captain = request.user
-            new_team.save()
-            # A team added after the schedule was built has no games yet.
-            if registration_closed(division):
-                messages.info(request, 'Team added. Rebuild the schedule to give them games.')
-            return redirect('tournaments:division', division_id=division.id)
+            # name__iexact matches the name ignoring capitals, so "net ninjas" = "Net Ninjas".
+            if division.team_set.filter(name__iexact=form.cleaned_data['name']).exists():
+                if division.format == 'scramble':
+                    form.add_error('name', 'A player with that name is already signed up.')
+                else:
+                    form.add_error('name', 'A team with that name already exists in this division.')
+            else:
+                new_team = form.save(commit=False)
+                new_team.division = division
+                # An admin is typing in someone else's team, so only players become captain.
+                if not user_is_admin:
+                    new_team.captain = request.user
+                new_team.save()
+                # A team added after the schedule was built has no games yet.
+                if registration_closed(division):
+                    messages.info(request, 'Team added. Rebuild the schedule to give them games.')
+                return redirect('tournaments:division', division_id=division.id)
 
     # In a scramble each "team" is one player, so ask for a name instead.
     if division.format == 'scramble':
@@ -385,9 +404,13 @@ def join_team(request, team_id):
 @login_required
 def edit_max_teams(request, division_id):
     division = get_object_or_404(Division, id=division_id)
-    # Only the site superuser can raise a division's team limit.
-    if not request.user.is_superuser:
+    # Any admin of this tournament can raise a division's team limit.
+    if not is_admin(request.user, division.tournament):
         raise Http404
+    # Once scores are in, no more teams can join, so a higher limit wouldn't help.
+    if scores_entered(division):
+        messages.error(request, 'Scores have been entered, so no more teams can be added.')
+        return redirect('tournaments:division', division_id=division.id)
     team_count = division.team_set.count()
 
     if request.method != 'POST':
@@ -443,6 +466,13 @@ def generate_schedule(request, division_id):
             messages.success(request, 'Schedule created: 1 game.')
         else:
             messages.success(request, f'Schedule created: {len(schedule)} games.')
+        return redirect('tournaments:division', division_id=division.id)
+
+    # GET: rebuilding wipes every game and its time and court, so ask first.
+    game_count = division.game_set.count() + division.scramblegame_set.count()
+    if game_count > 0:
+        context = {'division': division, 'game_count': game_count}
+        return render(request, 'tournaments/confirm_rebuild.html', context)
     return redirect('tournaments:division', division_id=division.id)
 
 
@@ -615,7 +645,10 @@ def enter_score(request, game_id):
             if problem:
                 form.add_error(None, problem)
         if not form.errors:
-            form.save()
+            game = form.save(commit=False)
+            # A real score replaces a forfeit (only admins can change a forfeit's score).
+            game.forfeit = False
+            game.save()
             return redirect('tournaments:division', division_id=game.division.id)
 
     context = {'game': game, 'form': form}
@@ -635,7 +668,15 @@ def drop_team(request, team_id):
         messages.error(request, f'{team.name} has already dropped out.')
         return redirect('tournaments:division', division_id=division.id)
 
+    # With no schedule yet there's nothing to forfeit, so the team is removed and its spot opens up.
+    no_schedule = not division.game_set.exists()
+
     if request.method == 'POST':
+        if no_schedule:
+            name = team.name
+            team.delete()
+            messages.success(request, f'{name} removed.')
+            return redirect('tournaments:division', division_id=division.id)
         team.dropped = True
         team.save()
         count = forfeit_remaining_games(team)
@@ -647,7 +688,7 @@ def drop_team(request, team_id):
         return redirect('tournaments:division', division_id=division.id)
 
     # GET: ask the admin to confirm first, since this can't be undone here.
-    context = {'team': team}
+    context = {'team': team, 'no_schedule': no_schedule}
     return render(request, 'tournaments/drop_team.html', context)
 
 

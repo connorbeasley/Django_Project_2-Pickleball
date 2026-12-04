@@ -1,0 +1,23 @@
+{% extends 'tournaments/base.html' %}
+{% block title %}My games · Waco Regional Pickleball{% endblock title %}
+{% block content %}
+  <h1 class="section-title">My games</h1>
+  {% if not upcoming and not played %}
+    <p class="text-muted">You're not on any teams yet.
+       <a href="{% url 'tournaments:index' %}">Find a tournament</a> to join.</p>
+  {% else %}
+    <h2 class="night-title">Upcoming</h2>
+    {% for game in upcoming %}
+      {% include 'tournaments/my_games_row.html' %}
+    {% empty %}
+      <p class="text-muted">No games left to play.</p>
+    {% endfor %}
+
+    <h2 class="night-title">Played</h2>
+    {% for game in played %}
+      {% include 'tournaments/my_games_row.html' %}
+    {% empty %}
+      <p class="text-muted">No games played yet.</p>
+    {% endfor %}
+  {% endif %}
+{% endblock content %}
