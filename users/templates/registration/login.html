@@ -1,30 +1,23 @@
 {% extends "tournaments/base.html" %}
-
 {% load bootstrap4 %}
 
-{% block page_header %}
-  <h2>Log in to your account.</h2>
-{% endblock page_header %}
-
-
-
 {% block content %}
+<div class="form-card">
+  <h1>Log in</h1>
 
-    <!--If the form’s errors attribute is set, we display an error message-->
-    {% if form.errors %}
+  <!-- If the form has errors, the username and password didn't match -->
+  {% if form.errors %}
     <div class="alert alert-danger">Your username and password didn't match. Please try again.</div>
-    {% endif %}
+  {% endif %}
 
-    <!--set the action argument as the URL of the login page-->
-    <form action="{% url 'users:login' %}" method='post'>
-        {% csrf_token %}
-        {% bootstrap_form form %}
-
-        {% bootstrap_button button_type="submit" content="Log in" %}
-        <!--include a hidden form element, 'next'; the value argument 
-            tells Django where to redirect the user after they’ve logged in successfully.-->
-        <input type="hidden" name="next"
-        value="{% if request.GET.next %}{{ request.GET.next }}{% else %}{% url 'tournaments:index' %}{% endif %}" />
-    </form>
-
+  <form action="{% url 'users:login' %}" method="post">
+    {% csrf_token %}
+    {% bootstrap_form form %}
+    <button name="submit" class="btn btn-primary">Log in</button>
+    <!-- 'next' tells Django where to send the user after they log in -->
+    <input type="hidden" name="next"
+           value="{% if request.GET.next %}{{ request.GET.next }}{% else %}{% url 'tournaments:index' %}{% endif %}">
+  </form>
+  <p class="mt-3 mb-0">No account yet? <a href="{% url 'users:register' %}">Register</a></p>
+</div>
 {% endblock content %}

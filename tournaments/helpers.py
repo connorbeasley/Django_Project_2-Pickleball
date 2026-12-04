@@ -1,3 +1,4 @@
+import datetime
 import random
 import string
 from .models import Tournament, Game, ScrambleGame
@@ -88,30 +89,234 @@ def build_schedule(teams, num_weeks, games_per_week):
     return games
 
 
-def court_for(game_number, num_courts):
-    # Games 1-4 get courts 1-4, then game 5 starts over at court 1.
-    return ((game_number - 1) % num_courts) + 1
-
-
 def minutes_of_day(t):
     # 6:15 PM -> 1095 minutes after midnight, so times are easy to compare.
     return t.hour * 60 + t.minute
 
 
-def court_conflict(game, court, start_time):
-    # Return another game in the same tournament and week whose time on this court overlaps, or None.
-    new_start = minutes_of_day(start_time)
-    new_end = new_start + game.division.game_length()
-    # division__tournament follows the foreign keys Game -> Division -> Tournament.
-    others = Game.objects.filter(division__tournament=game.division.tournament, week=game.week,
-                                 court=court).exclude(id=game.id).exclude(start_time=None)
-    for other in others:
-        other_start = minutes_of_day(other.start_time)
-        other_end = other_start + other.division.game_length()
+def add_minutes(t, minutes):
+    # Python can't add minutes to a plain time, so attach a date, add, then take the time back.
+    start = datetime.datetime.combine(datetime.date.today(), t)
+    return (start + datetime.timedelta(minutes=minutes)).time()
+
+
+def week_of(game):
+    # Scramble is one night. Until spec 19 adds a week picker, it's week 1.
+    if isinstance(game, ScrambleGame):
+        return 1
+    return game.week
+
+
+def people_in(game):
+    # Each team (or scramble player) in the game, plus the accounts on them, so a person
+    # on teams in two divisions is never booked twice at once.
+    if isinstance(game, ScrambleGame):
+        teams = [game.a1, game.a2, game.b1, game.b2]
+    else:
+        teams = [game.team1, game.team2]
+    people = set()
+    for team in teams:
+        people.add(('team', team.id))
+        if team.captain_id:
+            people.add(('user', team.captain_id))
+        if team.partner_id:
+            people.add(('user', team.partner_id))
+    return people
+
+
+def booking(game):
+    # Everything the double-booking checks need to know about a game that has a court and time.
+    start = minutes_of_day(game.start_time)
+    return {'game': game, 'start': start, 'end': start + game.division.game_length(),
+            'court': game.court, 'people': people_in(game)}
+
+
+def night_bookings(tournament, week, skip_division=None):
+    # Every game on this night of the tournament (doubles and scramble) that has a court and time.
+    # skip_division leaves out the division we're about to re-place.
+    games = list(Game.objects.filter(division__tournament=tournament, week=week)
+                 .exclude(start_time=None).exclude(court=None))
+    for game in ScrambleGame.objects.filter(division__tournament=tournament) \
+            .exclude(start_time=None).exclude(court=None):
+        if week_of(game) == week:
+            games.append(game)
+    bookings = []
+    for game in games:
+        if game.division != skip_division:
+            bookings.append(booking(game))
+    return bookings
+
+
+def slot_is_free(bookings, court, start, end, people):
+    # False if a game at an overlapping time uses this court or has someone from this game.
+    # court=None checks only the people.
+    for b in bookings:
         # Two games overlap when each one starts before the other one ends.
-        if new_start < other_end and other_start < new_end:
-            return other
+        if start < b['end'] and b['start'] < end:
+            if court is not None and b['court'] == court:
+                return False
+            if people & b['people']:
+                return False
+    return True
+
+
+def place_in_waves(games, bookings, first_time, minutes, num_courts):
+    # Each game goes in the earliest wave with a free court where nobody in it is playing.
+    # Waves start at first_time and are `minutes` apart. Games must end by midnight.
+    # Returns the games that didn't fit (their court and time are cleared).
+    first = minutes_of_day(first_time)
+    midnight = 24 * 60
+    leftovers = []
+    for game in games:
+        people = people_in(game)
+        game.court = None
+        game.start_time = None
+        wave = 0
+        # Stop trying once a game in this wave would run past midnight.
+        while game.court is None and first + wave * minutes + minutes <= midnight:
+            start = first + wave * minutes
+            for court in range(1, num_courts + 1):
+                if slot_is_free(bookings, court, start, start + minutes, people):
+                    game.court = court
+                    game.start_time = add_minutes(first_time, wave * minutes)
+                    bookings.append(booking(game))
+                    break
+            wave += 1
+        if game.court is None:
+            leftovers.append(game)
+    return leftovers
+
+
+def try_slots(games, bookings, slots, minutes):
+    # One pass through the games in this order. Returns (placements, leftovers).
+    # Works on a copy of bookings, so a try that loses changes nothing.
+    bookings = list(bookings)
+    placements = []
+    leftovers = []
+    for game in games:
+        people = people_in(game)
+        spot = None
+        for start_time, court in slots:
+            start = minutes_of_day(start_time)
+            if slot_is_free(bookings, court, start, start + minutes, people):
+                spot = (start_time, court)
+                bookings.append({'game': game, 'start': start, 'end': start + minutes,
+                                 'court': court, 'people': people})
+                break
+        if spot:
+            placements.append((game, spot))
+        else:
+            leftovers.append(game)
+    return placements, leftovers
+
+
+def place_in_slots(games, bookings, slots, minutes):
+    # Put games only in the given (start_time, court) slots. If some don't fit, try again
+    # starting from the next game in the list, and keep the try that leaves the fewest out.
+    best = None
+    for i in range(len(games)):
+        # Rotate: games[i:] + games[:i] starts the list at game i.
+        placements, leftovers = try_slots(games[i:] + games[:i], bookings, slots, minutes)
+        if best is None or len(leftovers) < len(best[1]):
+            best = (placements, leftovers)
+        if not leftovers:
+            break
+    if best is None:
+        return []
+    placements, leftovers = best
+    for game, (start_time, court) in placements:
+        game.start_time = start_time
+        game.court = court
+        bookings.append(booking(game))
+    # Games that didn't fit go under "Needs a court and time".
+    for game in leftovers:
+        game.start_time = None
+        game.court = None
+    return leftovers
+
+
+def same_game(a, b):
+    # True if a and b are the same row (a Game and a ScrambleGame can share an id).
+    return type(a) == type(b) and a.id == b.id
+
+
+def court_conflict(game, court, start_time):
+    # Return another game that night (any division, doubles or scramble) on this court at an
+    # overlapping time, or None.
+    start = minutes_of_day(start_time)
+    end = start + game.division.game_length()
+    for b in night_bookings(game.division.tournament, week_of(game)):
+        if same_game(b['game'], game):
+            continue
+        if b['court'] == court and start < b['end'] and b['start'] < end:
+            return b['game']
     return None
+
+
+def people_conflict(game, start_time):
+    # Return another game that night at an overlapping time with someone from this game, or None.
+    start = minutes_of_day(start_time)
+    end = start + game.division.game_length()
+    people = people_in(game)
+    for b in night_bookings(game.division.tournament, week_of(game)):
+        if same_game(b['game'], game):
+            continue
+        if people & b['people'] and start < b['end'] and b['start'] < end:
+            return b['game']
+    return None
+
+
+def schedule_problem(game, court, start_time):
+    # What's wrong with putting this game on this court at this time, or None if it's fine.
+    num_courts = game.division.tournament.num_courts
+    if court is not None and (court < 1 or court > num_courts):
+        return f'This tournament only has {num_courts} courts.'
+    # With no time there's nothing to clash with.
+    if start_time is None:
+        return None
+    if court is not None:
+        other = court_conflict(game, court, start_time)
+        if other:
+            return (f'Court {court} is already used by {other.division} from '
+                    f'{format_time(other.start_time)} ({other.division.game_length()} minute games).')
+    other = people_conflict(game, start_time)
+    if other:
+        return f'Someone in this game is already playing at {format_time(other.start_time)} ({other}).'
+    return None
+
+
+def games_by_night(division):
+    # This division's games grouped by night, like {1: [games], 2: [games]}. A scramble is one night.
+    if division.format == 'scramble':
+        games = division.scramblegame_set.order_by('round_number', 'game_number')
+    else:
+        games = division.game_set.order_by('week', 'game_number')
+    nights = {}
+    for game in games:
+        week = week_of(game)
+        if week not in nights:
+            nights[week] = []
+        nights[week].append(game)
+    return nights
+
+
+def assign_courts(games, bookings, num_courts):
+    # Keep each game's time and give it the lowest court that's free then.
+    # Returns how many games had no free court (their court is cleared).
+    no_court = 0
+    # Earliest games pick their courts first. key= tells sorted what to compare.
+    for game in sorted(games, key=lambda game: game.start_time):
+        start = minutes_of_day(game.start_time)
+        end = start + game.division.game_length()
+        game.court = None
+        for court in range(1, num_courts + 1):
+            if slot_is_free(bookings, court, start, end, set()):
+                game.court = court
+                bookings.append(booking(game))
+                break
+        if game.court is None:
+            no_court += 1
+    return no_court
 
 
 def format_time(t):
@@ -155,11 +360,13 @@ def standings(division):
         row2 = rows[game.team2.id]
         row1['played'] += 1
         row2['played'] += 1
-        row1['points'] += game.team1_score
-        row2['points'] += game.team2_score
-        # Points allowed are the other team's points.
-        row1['allowed'] += game.team2_score
-        row2['allowed'] += game.team1_score
+        # A forfeit counts as a win or loss, but its 11 - 0 score adds no points.
+        if not game.forfeit:
+            row1['points'] += game.team1_score
+            row2['points'] += game.team2_score
+            # Points allowed are the other team's points.
+            row1['allowed'] += game.team2_score
+            row2['allowed'] += game.team1_score
         winner = game.winner()
         if winner == game.team1:
             row1['wins'] += 1
@@ -168,16 +375,36 @@ def standings(division):
             row2['wins'] += 1
             row1['losses'] += 1
 
-    rows = list(rows.values())
-    # Point differential (+/-): points scored minus points allowed. The last tie-breaker.
-    for row in rows:
-        row['diff'] = row['points'] - row['allowed']
+    return rank_rows(list(rows.values()), division.tournament.ranking_method)
 
-    if division.tournament.ranking_method == 'points':
-        # Sort by points, then wins, then +/-. reverse=True puts the biggest first.
-        return sorted(rows, key=lambda row: (row['points'], row['wins'], row['diff']), reverse=True)
-    # Sort by wins, then points, then +/-. reverse=True puts the biggest first.
-    return sorted(rows, key=lambda row: (row['wins'], row['points'], row['diff']), reverse=True)
+
+def win_pct(row):
+    # Wins divided by games played. A team with no games counts as 0.
+    if row['played'] == 0:
+        return 0
+    return row['wins'] / row['played']
+
+
+def rank_rows(rows, ranking_method):
+    # Fill in +/- and win %, then sort the rows into standings order.
+    for row in rows:
+        # Point differential (+/-): points scored minus points allowed.
+        row['diff'] = row['points'] - row['allowed']
+        row['pct'] = win_pct(row)
+        # Shown like a sports table: .667, .500, .000 (lstrip drops the leading 0), and 1.000.
+        if row['pct'] == 1:
+            row['pct_display'] = '1.000'
+        else:
+            row['pct_display'] = f"{row['pct']:.3f}".lstrip('0')
+    # Dropped teams always go last: False sorts before True.
+    # A minus sign puts the biggest number first. Name is last, A to Z.
+    if ranking_method == 'points':
+        # Points, then +/-, then win %, then name.
+        return sorted(rows, key=lambda row: (row['team'].dropped, -row['points'], -row['diff'],
+                                             -row['pct'], row['team'].name))
+    # Win %, then points, then +/-, then name.
+    return sorted(rows, key=lambda row: (row['team'].dropped, -row['pct'], -row['points'],
+                                         -row['diff'], row['team'].name))
 
 
 def forfeit_remaining_games(team):
@@ -231,21 +458,6 @@ def can_enter_scramble_score(user, game):
     return user in players
 
 
-def scramble_court_conflict(game, court, start_time):
-    # Same overlap rule as court_conflict, but against other scramble games in the tournament.
-    new_start = minutes_of_day(start_time)
-    new_end = new_start + game.division.game_length()
-    others = ScrambleGame.objects.filter(division__tournament=game.division.tournament,
-                                         court=court).exclude(id=game.id).exclude(start_time=None)
-    for other in others:
-        other_start = minutes_of_day(other.start_time)
-        other_end = other_start + other.division.game_length()
-        # Two games overlap when each one starts before the other one ends.
-        if new_start < other_end and other_start < new_end:
-            return other
-    return None
-
-
 def scramble_standings(division):
     # One row per player, keyed by the player's Team id while we count.
     rows = {}
@@ -276,16 +488,7 @@ def scramble_standings(division):
             elif winner == 'a':
                 row['losses'] += 1
 
-    rows = list(rows.values())
-    # Point differential (+/-): points scored minus points allowed. The last tie-breaker.
-    for row in rows:
-        row['diff'] = row['points'] - row['allowed']
-
-    if division.tournament.ranking_method == 'points':
-        # Sort by points, then wins, then +/-. reverse=True puts the biggest first.
-        return sorted(rows, key=lambda row: (row['points'], row['wins'], row['diff']), reverse=True)
-    # Sort by wins, then points, then +/-. reverse=True puts the biggest first.
-    return sorted(rows, key=lambda row: (row['wins'], row['points'], row['diff']), reverse=True)
+    return rank_rows(list(rows.values()), division.tournament.ranking_method)
 
 
 def score_problem(division, score1, score2):
@@ -306,24 +509,59 @@ def score_problem(division, score1, score2):
     return None
 
 
+def schedule_rounds(games):
+    # Group one night's games into bracket-style rounds: scramble by round number,
+    # doubles by start time. Doubles games with no time yet go last under "No time yet".
+    groups = {}     # round number (scramble) or start time (doubles) -> list of games
+    untimed = []
+    for game in games:
+        if isinstance(game, ScrambleGame):
+            key = game.round_number
+        elif game.start_time is None:
+            untimed.append(game)
+            continue
+        else:
+            key = game.start_time
+        if key not in groups:
+            groups[key] = []
+        groups[key].append(game)
+
+    rounds = []
+    for number, key in enumerate(sorted(groups), start=1):
+        # Courts in order inside a round. Games with no court yet go last (99 sorts after any court).
+        round_games = sorted(groups[key], key=lambda game: game.court or 99)
+        times = [game.start_time for game in round_games if game.start_time is not None]
+        rounds.append({'title': f'Round {number}', 'time': min(times) if times else None,
+                       'games': round_games})
+    if untimed:
+        rounds.append({'title': 'No time yet', 'time': None, 'games': untimed})
+    return rounds
+
+
 def court_board(games, num_courts):
-    # Lay out one night's games as a grid: one row per start time, one column per court.
-    rows = {}       # start time -> one cell per court (a game, or None for an open court)
+    # Lay out one night's games as a grid: one row per start time, one column per court in use.
     unplaced = []   # games still missing a time or a court
+    placed = []
     for game in games:
         if game.start_time is None or game.court is None or game.court < 1 or game.court > num_courts:
             unplaced.append(game)
-            continue
+        else:
+            placed.append(game)
+    # Only courts that have a game get a column. set() drops repeats, sorted() puts them in order.
+    courts = sorted(set(game.court for game in placed))
+    rows = {}       # start time -> one cell per court (a game, or None for an open court)
+    for game in placed:
         if game.start_time not in rows:
-            rows[game.start_time] = [None] * num_courts
+            rows[game.start_time] = [None] * len(courts)
         cells = rows[game.start_time]
-        # Court 1 is position 0 in the list, court 2 is position 1, ...
-        if cells[game.court - 1] is None:
-            cells[game.court - 1] = game
+        # The column for this court, for example courts [1, 3] puts court 3 in position 1.
+        column = courts.index(game.court)
+        if cells[column] is None:
+            cells[column] = game
         else:
             # Two games in one cell: show it below instead of hiding it.
             unplaced.append(game)
     board_rows = []
     for time in sorted(rows):
         board_rows.append({'time': time, 'cells': rows[time]})
-    return {'courts': list(range(1, num_courts + 1)), 'rows': board_rows, 'unplaced': unplaced}
+    return {'courts': courts, 'rows': board_rows, 'unplaced': unplaced}

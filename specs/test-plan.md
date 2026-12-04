@@ -22,7 +22,7 @@ and, where practical, into Django tests in `tournaments/tests.py`.
 
 1. DEBUG off in production. /admin can look unstyled. `SECRET_KEY` is read from Render's environment.
 2. "Copy week 1" copies week 1's time slots (times and courts). The app then arranges each later week's real games into those slots so no team plays twice at once.
-3. Standings in "wins and losses" mode rank by win %, then +/-, then points scored, then name. Forfeits count as a win or loss but add no points or +/-. Dropped teams always rank last. A line at the top of the standings explains this.
+3. Standings in "wins and losses" mode rank by wins and losses (win %), then points scored, then point differential (+/-), then name. (Changed Dec 3: points now come before +/-.) Forfeits count as a win or loss but add no points or +/-. Dropped teams always rank last. A line at the top of the standings explains this.
 4. Each week shows its date (start date + 7 days per week).
 5. Usernames stay visible. Registration also asks for first and last name.
 6. Add a "My games" page for players.
@@ -58,6 +58,10 @@ and, where practical, into Django tests in `tournaments/tests.py`.
 | Q23 | Admin picks the person from a list. The list leaves out people who are already members or already have a waiting invite. |
 | Q24 | Changed Dec 3: every tournament is open. Any logged-in user can click "Join this tournament". The code, link, and invites are extra ways in. No new field, so F12 is dropped. |
 | Q25 | Hide the Join button when every division is full or every schedule is built. Admins can still add teams after registration closes. |
+| Q26 | A captain with a partner leaves: the partner becomes captain, and the team keeps its name and spot ("Looking for a partner"). |
+| Q27 | Deleting a tournament: staff users who are admins of it, plus the superuser. Co-admins who aren't staff can't. |
+| Q28 | Tournaments with scores can be deleted. The confirm page adds "Scores have been entered. Standings will be lost." |
+| Q29 | "Entered by player1" shows to everyone, on the game card under the score. |
 | Q25b | When a division is full, **any** tournament admin (not just the superuser) can raise its max teams. Still blocked once scores are entered. |
 
 ---
@@ -226,7 +230,7 @@ The fix: one helper places games into time slots. A game goes in the earliest sl
 | K1 | Board only shows courts with games | Demo week 1 shows courts 1 to 3, no "Court 4 Open". | NEW | Auto (helper) |
 | K2 | Week headings | "Week 2 · Tue, Dec 8". One-night events: just the date. Scramble: the date, not "Tonight". | NEW | Auto |
 | K3 | Game labels | "Upcoming", "Final", or "Forfeit" on each game. | NEW | Hand |
-| K4 | Standings explanation line | Above the table: "Ranked by win %, then point differential, then points. Forfeits count as a win or loss but no points. Dropped teams are listed last." (Points mode gets its own line.) | NEW | Hand |
+| K4 | Standings explanation line | Above the table, the ranking order as numbered steps: 1. Wins and losses (win %) 2. Points scored 3. Point differential (+/-). Plus: forfeits count as a win or loss but add no points, and dropped teams are listed last. (Points mode gets its own line.) | NEW | Hand |
 | K5 | Jump link to standings near the top | Yes. | NEW | Hand |
 | K6 | Page reloads itself once an hour | Division page only. | NEW | Hand |
 | K7 | Logged out | Schedule, scores, standings visible. No Edit, Score, Drop, or Build buttons. | OK | Auto |
@@ -256,7 +260,7 @@ The fix: one helper places games into time slots. A game goes in the earliest sl
 |---|---|---|---|---|
 | M1* | Wins mode: 2-1 vs 2-2 | 2-1 ranks higher (win %). Today 2-2 can rank higher. | BUG | Auto |
 | M2* | Wins mode: 0-3 vs 0-4 | 0-3 higher (same win %, better +/- usually; fewer losses). | BUG | Auto |
-| M3* | Same win % | Higher +/- first, then points, then name. | BUG | Auto |
+| M3* | Same win % | More points first, then higher +/-, then name. | BUG | Auto |
 | M4* | No games played | 0%, sorted by name. No crash. | CHECK | Auto |
 | M5* | Forfeits | Count as W or L. Add nothing to points or +/-. | BUG | Auto |
 | M6* | Dropped team with a good record | Still listed below every active team. | BUG | Auto |
@@ -329,6 +333,46 @@ Rough design (needs a new model, so it gets its own spec and a line in `specs/01
 | T17 | Tournament is deleted in /admin | Its invites go with it (cascade). | NEW | Auto |
 | T18 | Inbox also shows other notices (partner joined your team, schedule built, your team was dropped) | ? | ? (Q19) | Hand |
 | T19 | Captain invites a specific partner to their team | ? | ? (Q22) | Auto |
+
+## X1. Leave a team or a tournament (extra, spec 23)
+
+| ID | Scenario | Expected | Status | Test |
+|---|---|---|---|---|
+| X1-1 | Partner clicks "Leave team" before the schedule is built | Partner removed. Team goes back to "Looking for a partner". | NEW | Auto |
+| X1-2 | Captain with no partner leaves | Team is deleted, spot opens up. | NEW | Auto |
+| X1-3 | Captain with a partner leaves | ? Partner becomes captain, or the whole team is deleted. | ? (Q26) | Auto |
+| X1-4 | Captain clicks "Remove partner" before the schedule is built | Partner removed, team "Looking for a partner". | NEW | Auto |
+| X1-5 | Anyone tries to leave or remove after the schedule is built | "The schedule is built. Ask an admin." Nothing changes. | NEW | Auto |
+| X1-6 | Scramble player leaves before the schedule is built | Their player entry is deleted. | NEW | Auto |
+| X1-7 | Leave or remove by GET | Confirm page or redirect. Nothing changes. | NEW | Auto |
+| X1-8 | Someone not on the team POSTs to leave it, or a partner POSTs "Remove partner" | 404. | NEW | Auto |
+| X1-9 | Member on no team clicks "Leave tournament" | No longer a member. Pending invite (if any) is not affected. | NEW | Auto |
+| X1-10 | Member still on a team in this tournament tries to leave it | "Leave your team first." | NEW | Auto |
+| X1-11 | Admin tries to leave the tournament | Button not shown. Admins stay members. | NEW | Auto |
+
+## X2. Delete a tournament (extra, spec 24)
+
+| ID | Scenario | Expected | Status | Test |
+|---|---|---|---|---|
+| X2-1 | Admin opens Delete | Confirm page: "Delete <name>? This removes its 3 divisions, 12 teams, and 40 games. This can't be undone." | NEW | Hand |
+| X2-2 | Admin confirms (POST) | Tournament and everything in it deleted. Home page with "Deleted <name>." | NEW | Auto |
+| X2-3 | GET on the delete URL | Only the confirm page. Nothing deleted. | NEW | Auto |
+| X2-4 | Non-admin or logged out | 404 / login. | NEW | Auto |
+| X2-5 | Which admins can delete | ? | ? (Q27) | Auto |
+| X2-6 | Tournament with scores entered | ? Still allowed, with a stronger warning? | ? (Q28) | Auto |
+
+## X3. Who entered each score (extra, spec 25)
+
+New field `score_entered_by` (User, can be empty) on `Game` and `ScrambleGame`. Needs a migration.
+
+| ID | Scenario | Expected | Status | Test |
+|---|---|---|---|---|
+| X3-1 | Player enters a score | Saved with `score_entered_by` = that player. | NEW | Auto |
+| X3-2 | Admin enters or changes a score | `score_entered_by` = that admin (the last person to change it). | NEW | Auto |
+| X3-3 | Forfeit from a drop | `score_entered_by` stays empty. Shows "Forfeit" as today. | NEW | Auto |
+| X3-4 | Where it shows | ? | ? (Q29) | Hand |
+| X3-5 | Old scores from before this feature | Show nothing for "entered by". No crash. | NEW | Auto |
+| X3-6 | Account that entered a score is deleted | Score stays, "entered by" becomes empty (SET_NULL). | NEW | Auto |
 
 ## Q. Permissions (every URL × every kind of user)
 

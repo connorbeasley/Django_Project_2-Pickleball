@@ -1,5 +1,6 @@
 {% extends 'tournaments/base.html' %}
 {% block content %}
+<div class="form-card">
   <p><a href="{% url 'tournaments:division' team.division.id %}">{{ team.division }}</a></p>
   <h1 class="h3">Drop {{ team.name }}?</h1>
   <p>Their remaining games become forfeits. This can't be undone here.</p>
@@ -8,4 +9,5 @@
     <button name="submit" class="btn btn-danger">Drop team</button>
   </form>
   <a class="btn btn-outline-secondary" href="{% url 'tournaments:division' team.division.id %}">Cancel</a>
+</div>
 {% endblock content %}

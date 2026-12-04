@@ -1,0 +1,32 @@
+<!-- One doubles game as a bracket-style card (included from division.html's Rounds view) -->
+<div class="match-card">
+  {% with winner=game.winner %}
+    <!-- win = bold with a gold seed, lose = muted. Neither until the game has a score. -->
+    <div class="row-side {% if winner == game.team1 %}win{% elif winner %}lose{% endif %}">
+      <span class="seed">{{ game.seed1 }}</span>
+      <span class="names">{{ game.team1.name }}</span>
+      <span class="score">{% if game.team1_score is not None %}{{ game.team1_score }}{% endif %}</span>
+    </div>
+    <div class="row-side {% if winner == game.team2 %}win{% elif winner %}lose{% endif %}">
+      <span class="seed">{{ game.seed2 }}</span>
+      <span class="names">{{ game.team2.name }}</span>
+      <span class="score">{% if game.team2_score is not None %}{{ game.team2_score }}{% endif %}</span>
+    </div>
+  {% endwith %}
+  <div class="match-foot">
+    <span>
+      {% if game.court %}Court {{ game.court }} · {% endif %}
+      {% if game.forfeit %}<span class="status-forfeit">Forfeit</span>
+      {% elif game.team1_score is not None %}<span class="status-final">Final</span>
+      {% else %}Upcoming{% endif %}
+    </span>
+    <span>
+      {% if user_is_admin %}
+        <a href="{% url 'tournaments:edit_game' game.id %}">Edit</a>
+      {% endif %}
+      {% if game.can_score %}
+        <a href="{% url 'tournaments:enter_score' game.id %}">{% if game.team1_score is not None %}Edit score{% else %}Enter score{% endif %}</a>
+      {% endif %}
+    </span>
+  </div>
+</div>

@@ -1,25 +1,40 @@
 {% extends 'tournaments/base.html' %}
-{% block content %}
-  <h1>Waco Regional Pickleball</h1>
-  <p class="lead">Set up leagues and tournaments, build schedules, and follow scores and standings.</p>
+{% block container_class %}mb-4{% endblock container_class %}
 
-  <p>
-    {% if user.is_staff %}
-      <a class="btn btn-primary" href="{% url 'tournaments:new_tournament' %}">Create a tournament</a>
-    {% endif %}
-    {% if user.is_authenticated %}
-      <a class="btn btn-outline-secondary" href="{% url 'tournaments:join_with_code' %}">Join with a code</a>
-    {% endif %}
-  </p>
-
-  <h2 class="h4 mt-4">Tournaments</h2>
-  <div class="list-group">
-    {% for tournament in tournaments %}
-      <a class="list-group-item list-group-item-action" href="{% url 'tournaments:tournament' tournament.id %}">
-        {{ tournament.name }}
-      </a>
-    {% empty %}
-      <div class="list-group-item">No tournaments yet.</div>
-    {% endfor %}
+{% block banner %}
+  <div class="page-banner">
+    <div class="container">
+      <span class="eyebrow">Leagues and tournaments</span>
+      <h1>Waco Regional Pickleball</h1>
+      <p class="mb-3">Schedules, scores, and standings for every event. No login needed to follow along.</p>
+      {% if user.is_staff %}
+        <a class="btn btn-gold" href="{% url 'tournaments:new_tournament' %}">Create a tournament</a>
+      {% endif %}
+      {% if user.is_authenticated %}
+        <a class="btn btn-outline-light" href="{% url 'tournaments:join_with_code' %}">Join with a code</a>
+      {% endif %}
+    </div>
   </div>
+{% endblock banner %}
+
+{% block content %}
+  <h2 class="section-title">Tournaments</h2>
+  {% for tournament in tournaments %}
+    <!-- One row per event, like a fixtures list: the date on the left, the name on the right -->
+    <a class="fixture" href="{% url 'tournaments:tournament' tournament.id %}">
+      <span class="date-block">
+        <span class="month">{{ tournament.start_date|date:"M" }}</span>
+        <span class="day">{{ tournament.start_date|date:"j" }}</span>
+      </span>
+      <span>
+        <span class="fixture-name">{{ tournament.name }}</span><br>
+        <span class="fixture-meta">
+          {% if tournament.num_weeks == 1 %}1 night{% else %}{{ tournament.num_weeks }} weeks{% endif %}
+          · {{ tournament.division_set.count }} division{{ tournament.division_set.count|pluralize }}
+        </span>
+      </span>
+    </a>
+  {% empty %}
+    <p class="text-muted">No tournaments yet.</p>
+  {% endfor %}
 {% endblock content %}

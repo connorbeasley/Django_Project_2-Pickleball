@@ -1,0 +1,34 @@
+<!-- One scramble game as a bracket-style card (included from division.html's Rounds view) -->
+<div class="match-card">
+  {% with side=game.winning_side %}
+    <!-- win = bold with a gold seed, lose = muted. Neither until the game has a score. -->
+    <div class="row-side {% if side == 'a' %}win{% elif side == 'b' %}lose{% endif %}">
+      <span class="names">
+        <span class="seed">{{ game.seed_a1 }}</span> {{ game.a1 }}<br>
+        <span class="seed">{{ game.seed_a2 }}</span> {{ game.a2 }}
+      </span>
+      <span class="score">{% if game.a_score is not None %}{{ game.a_score }}{% endif %}</span>
+    </div>
+    <div class="row-side {% if side == 'b' %}win{% elif side == 'a' %}lose{% endif %}">
+      <span class="names">
+        <span class="seed">{{ game.seed_b1 }}</span> {{ game.b1 }}<br>
+        <span class="seed">{{ game.seed_b2 }}</span> {{ game.b2 }}
+      </span>
+      <span class="score">{% if game.b_score is not None %}{{ game.b_score }}{% endif %}</span>
+    </div>
+  {% endwith %}
+  <div class="match-foot">
+    <span>
+      {% if game.court %}Court {{ game.court }} · {% endif %}
+      {% if game.a_score is not None %}<span class="status-final">Final</span>{% else %}Upcoming{% endif %}
+    </span>
+    <span>
+      {% if user_is_admin %}
+        <a href="{% url 'tournaments:edit_scramble_game' game.id %}">Edit</a>
+      {% endif %}
+      {% if game.can_score %}
+        <a href="{% url 'tournaments:enter_scramble_score' game.id %}">{% if game.a_score is not None %}Edit score{% else %}Enter score{% endif %}</a>
+      {% endif %}
+    </span>
+  </div>
+</div>

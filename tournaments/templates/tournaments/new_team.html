@@ -1,6 +1,7 @@
 {% extends 'tournaments/base.html' %}
 {% load bootstrap4 %}
 {% block content %}
+<div class="form-card">
   <p><a href="{% url 'tournaments:division' division.id %}">{{ division }}</a></p>
   <h1 class="h3">{% if division.format == 'scramble' %}Sign up{% else %}Add a team{% endif %}</h1>
 
@@ -9,4 +10,5 @@
     {% bootstrap_form form %}
     <button name="submit" class="btn btn-primary">Save</button>
   </form>
+</div>
 {% endblock content %}

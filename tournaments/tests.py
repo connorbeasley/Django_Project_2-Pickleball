@@ -1,10 +1,13 @@
+import datetime
+
 from django.test import TestCase
 from django.contrib.auth.models import User
 from django.urls import reverse
 
 from .forms import TournamentForm, DivisionForm
-from .models import Tournament, Division, Team
-from .helpers import is_member
+from .models import Tournament, Division, Team, Game, ScrambleGame
+from .helpers import (is_member, make_join_code, build_schedule, build_scramble, week_of, booking,
+                      slot_is_free, court_board, schedule_rounds, rank_rows, standings)
 
 
 class NotFoundPageTests(TestCase):
@@ -143,3 +146,356 @@ class OpenJoiningTests(TestCase):
         response = self.client.get(self.division_url)
         self.assertContains(response, 'Create a team')
         self.assertNotContains(response, 'Join this tournament to sign up.')
+
+
+# Spec 16: nobody is in two games at once, and no court is used twice at once.
+def make_tournament(num_weeks=1, num_courts=4):
+    return Tournament.objects.create(name='Test Night', start_date='2026-12-05', num_weeks=num_weeks,
+                                     num_courts=num_courts, join_code=make_join_code())
+
+
+def make_division(tournament, num_teams, games_per_week, meetings=1, level='beginner'):
+    # A doubles division with admin-added teams and a built schedule (no times yet).
+    division = Division.objects.create(tournament=tournament, level=level, format='mixed',
+                                       max_teams=num_teams, games_per_week=games_per_week,
+                                       max_meetings_per_night=meetings)
+    teams = [Team.objects.create(division=division, name=f'{level} {i}') for i in range(num_teams)]
+    for week, number, team1, team2 in build_schedule(teams, tournament.num_weeks, games_per_week):
+        Game.objects.create(division=division, week=week, game_number=number, team1=team1, team2=team2)
+    return division
+
+
+def make_scramble(tournament, num_players):
+    division = Division.objects.create(tournament=tournament, level='advanced', format='scramble',
+                                       max_teams=num_players, games_per_week=1)
+    players = [Team.objects.create(division=division, name=f'P{i}') for i in range(num_players)]
+    for round_number, number, a1, a2, b1, b2 in build_scramble(players):
+        ScrambleGame.objects.create(division=division, round_number=round_number, game_number=number,
+                                    a1=a1, a2=a2, b1=b1, b2=b2)
+    return division
+
+
+def all_games(tournament):
+    # Every game in the tournament, doubles and scramble, fresh from the database.
+    games = list(Game.objects.filter(division__tournament=tournament))
+    return games + list(ScrambleGame.objects.filter(division__tournament=tournament))
+
+
+def assert_no_double_booking(test, games):
+    # Every pair of games on the same night that overlap must use different courts and people.
+    for i, a in enumerate(games):
+        test.assertIsNotNone(a.start_time, f'{a} has no time')
+        test.assertIsNotNone(a.court, f'{a} has no court')
+        test.assertTrue(1 <= a.court <= a.division.tournament.num_courts)
+        for b in games[i + 1:]:
+            if week_of(a) != week_of(b):
+                continue
+            booking_a = booking(a)
+            booking_b = booking(b)
+            if booking_a['start'] < booking_b['end'] and booking_b['start'] < booking_a['end']:
+                test.assertNotEqual(a.court, b.court, f'{a} and {b} share a court')
+                test.assertFalse(booking_a['people'] & booking_b['people'], f'{a} and {b} share a player')
+
+
+class SlotIsFreeTests(TestCase):
+    def setUp(self):
+        # One game already booked: 6:00 to 6:30 (360 to 390 minutes) on court 1.
+        self.bookings = [{'game': None, 'start': 360, 'end': 390, 'court': 1,
+                          'people': {('team', 1), ('team', 2), ('user', 7)}}]
+
+    def test_same_court_overlapping(self):
+        self.assertFalse(slot_is_free(self.bookings, 1, 375, 405, {('team', 3)}))
+
+    def test_same_team_overlapping(self):
+        self.assertFalse(slot_is_free(self.bookings, 2, 360, 390, {('team', 1)}))
+
+    def test_same_account_on_another_team(self):
+        self.assertFalse(slot_is_free(self.bookings, 2, 360, 390, {('team', 9), ('user', 7)}))
+
+    def test_back_to_back_is_fine(self):
+        self.assertTrue(slot_is_free(self.bookings, 1, 390, 420, {('team', 1)}))
+
+    def test_other_court_other_teams(self):
+        self.assertTrue(slot_is_free(self.bookings, 2, 360, 390, {('team', 3), ('team', 4)}))
+
+
+class SchedulingTests(TestCase):
+    def setUp(self):
+        self.boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.client.force_login(self.boss)
+
+    def auto_fill(self, division, first_time='09:00'):
+        # A one-day event starting in the morning, so even big nights end before midnight.
+        return self.client.post(reverse('tournaments:auto_times', args=[division.id]),
+                                {'first_time': first_time}, follow=True)
+
+    def test_auto_fill_every_size(self):
+        for num_teams in range(2, 9):
+            for meetings in [1, 2]:
+                for weeks in [1, 4]:
+                    with self.subTest(teams=num_teams, meetings=meetings, weeks=weeks):
+                        tournament = make_tournament(num_weeks=weeks)
+                        most = num_teams * (num_teams - 1) // 2 * meetings
+                        make_division(tournament, num_teams, most, meetings)
+                        self.auto_fill(tournament.division_set.first())
+                        assert_no_double_booking(self, all_games(tournament))
+
+    def test_copy_week_one_demo_layout(self):
+        tournament = make_tournament(num_weeks=4)
+        division = make_division(tournament, 4, 3)
+        # Week 1 like the demo: games 1 and 2 at 6:00 on courts 1 and 2, game 3 at 6:30 on court 3.
+        layout = {1: ('18:00', 1), 2: ('18:00', 2), 3: ('18:30', 3)}
+        for game in division.game_set.filter(week=1):
+            game.start_time, game.court = layout[game.game_number]
+            game.save()
+        self.client.post(reverse('tournaments:copy_week_one', args=[division.id]))
+        games = all_games(tournament)
+        assert_no_double_booking(self, games)
+        slots = {(game.start_time.strftime('%H:%M'), game.court) for game in games}
+        self.assertEqual(slots, {('18:00', 1), ('18:00', 2), ('18:30', 3)})
+
+    def test_two_divisions_share_the_courts(self):
+        tournament = make_tournament()
+        first = make_division(tournament, 4, 2, level='beginner')
+        second = make_division(tournament, 4, 6, level='advanced')
+        self.auto_fill(first)
+        self.auto_fill(second)
+        assert_no_double_booking(self, all_games(tournament))
+        # The first division uses courts 1 and 2 at 9:00, so the second fills courts 3 and 4.
+        courts_at_nine = sorted(game.court for game in second.game_set.all()
+                                if game.start_time.strftime('%H:%M') == '09:00')
+        self.assertEqual(courts_at_nine, [3, 4])
+
+    def test_person_in_two_divisions(self):
+        tournament = make_tournament()
+        first = make_division(tournament, 4, 6, level='beginner')
+        second = make_division(tournament, 4, 6, level='advanced')
+        player = User.objects.create_user(username='both', password='testpass123')
+        for division in [first, second]:
+            team = division.team_set.order_by('id').first()
+            team.captain = player
+            team.save()
+        self.auto_fill(first)
+        self.auto_fill(second)
+        assert_no_double_booking(self, all_games(tournament))
+
+    def test_scramble_8_players(self):
+        tournament = make_tournament()
+        division = make_scramble(tournament, 8)
+        self.auto_fill(division)
+        games = all_games(tournament)
+        assert_no_double_booking(self, games)
+        self.assertEqual({game.court for game in games}, {1, 2})
+        self.assertEqual(len({game.start_time for game in games}), 7)
+
+    def test_auto_fill_page_shows_once(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 2)
+        response = self.client.get(reverse('tournaments:auto_times', args=[division.id]))
+        # The explanation appears once (a broken template once repeated it all over the page).
+        self.assertEqual(response.content.decode().count('Fill in a court and time'), 1)
+
+    def test_auto_fill_stops_at_midnight(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 8, 56, meetings=2)
+        response = self.auto_fill(division, first_time='22:00')
+        placed = [game for game in all_games(tournament) if game.start_time is not None]
+        # Only 2 hours before midnight: some games fit, the rest wait for a time.
+        self.assertTrue(0 < len(placed) < 56)
+        assert_no_double_booking(self, placed)
+        for game in placed:
+            self.assertGreaterEqual(game.start_time, datetime.time(22, 0))
+        messages = [str(m) for m in response.context['messages']]
+        self.assertIn("didn't fit before midnight", messages[0])
+
+    def test_scramble_20_players(self):
+        tournament = make_tournament()
+        make_scramble(tournament, 20)
+        self.auto_fill(tournament.division_set.first())
+        assert_no_double_booking(self, all_games(tournament))
+
+    def test_edit_game_refuses_team_clash(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 3)
+        # Games 1 and 3 share a team (the round robin pairs team 0 in both).
+        game1 = division.game_set.get(game_number=1)
+        game3 = division.game_set.get(game_number=3)
+        game1.start_time, game1.court = '18:00', 1
+        game1.save()
+        response = self.client.post(reverse('tournaments:edit_game', args=[game3.id]),
+                                    {'court': 2, 'start_time': '18:00'})
+        self.assertContains(response, 'Someone in this game is already playing at 6:00 PM')
+        game3.refresh_from_db()
+        self.assertIsNone(game3.start_time)
+
+    def test_edit_game_sees_scramble_courts(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 2)
+        scramble = make_scramble(tournament, 8)
+        scramble_game = scramble.scramblegame_set.first()
+        scramble_game.start_time, scramble_game.court = '18:00', 1
+        scramble_game.save()
+        game = division.game_set.first()
+        response = self.client.post(reverse('tournaments:edit_game', args=[game.id]),
+                                    {'court': 1, 'start_time': '18:15'})
+        self.assertContains(response, 'Court 1 is already used by Advanced Scramble')
+
+    def test_auto_courts_keeps_times(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 3)
+        # Games 1 and 2 don't share a team, so both can play at 6:00. Game 3 is at 6:30.
+        for game in division.game_set.all():
+            game.start_time = '18:30' if game.game_number == 3 else '18:00'
+            game.save()
+        self.client.post(reverse('tournaments:auto_courts', args=[division.id]))
+        courts = {game.game_number: game.court for game in division.game_set.all()}
+        self.assertEqual(courts, {1: 1, 2: 2, 3: 1})
+
+    def test_board_shows_only_used_courts(self):
+        tournament = make_tournament()
+        division = make_division(tournament, 4, 2)
+        game1, game2 = division.game_set.order_by('game_number')
+        game1.start_time, game1.court = datetime.time(18, 0), 1
+        game2.start_time, game2.court = datetime.time(18, 0), 3
+        board = court_board([game1, game2], 4)
+        self.assertEqual(board['courts'], [1, 3])
+        self.assertEqual(board['rows'][0]['cells'], [game1, game2])
+
+
+# Spec 17: the bracket-style rounds view, seeds, and page titles.
+class RoundsViewTests(TestCase):
+    def setUp(self):
+        self.tournament = make_tournament()
+        self.division = make_division(self.tournament, 4, 3)
+        self.games = list(self.division.game_set.order_by('game_number'))
+        self.url = reverse('tournaments:division', args=[self.division.id])
+
+    def test_doubles_rounds_by_time(self):
+        game1, game2, game3 = self.games
+        game1.start_time, game1.court = datetime.time(18, 30), 1
+        game2.start_time, game2.court = datetime.time(18, 0), 2
+        # game3 has no time yet, so it goes last.
+        rounds = schedule_rounds([game1, game2, game3])
+        self.assertEqual([r['title'] for r in rounds], ['Round 1', 'Round 2', 'No time yet'])
+        self.assertEqual(rounds[0]['games'], [game2])
+        self.assertEqual(rounds[0]['time'], datetime.time(18, 0))
+        self.assertEqual(rounds[2]['games'], [game3])
+
+    def test_scramble_rounds_by_round_number(self):
+        scramble = make_scramble(self.tournament, 8)
+        rounds = schedule_rounds(list(scramble.scramblegame_set.all()))
+        self.assertEqual(len(rounds), 7)
+        self.assertTrue(all(len(r['games']) == 2 for r in rounds))
+
+    def test_rounds_tab_and_board_tab(self):
+        for game in self.games:
+            game.start_time, game.court = datetime.time(18, 0), game.game_number
+            game.save()
+        rounds_page = self.client.get(self.url + '?view=rounds')
+        self.assertContains(rounds_page, 'Round 1')
+        self.assertContains(rounds_page, self.games[0].team1.name)
+        board_page = self.client.get(self.url)
+        self.assertContains(board_page, 'Court 1')
+        self.assertNotContains(board_page, 'class="round-col"')
+
+    def test_winner_gets_seed_1(self):
+        game = self.games[0]
+        game.team1_score, game.team2_score = 4, 11
+        game.save()
+        response = self.client.get(self.url + '?view=rounds')
+        first = [g for g in response.context['boards'][0]['rounds'][0]['games'] if g.id == game.id]
+        # team2 won the only scored game, so it leads the standings.
+        self.assertEqual(response.context['standings_rows'][0]['team'], game.team2)
+        self.assertEqual(first[0].seed2, 1)
+
+    def test_page_titles(self):
+        response = self.client.get(reverse('tournaments:tournament', args=[self.tournament.id]))
+        self.assertContains(response, '<title>Test Night · Waco Regional Pickleball</title>')
+
+
+# Spec 18: standings order (win %, then points, then +/-), forfeits, dropped teams.
+def standings_row(name, wins, losses, points, allowed, dropped=False):
+    # A fake standings row around an unsaved team, so rank_rows can be tested on its own.
+    return {'team': Team(name=name, dropped=dropped), 'played': wins + losses, 'wins': wins,
+            'losses': losses, 'points': points, 'allowed': allowed}
+
+
+def ranked_names(rows, ranking_method='wins'):
+    return [row['team'].name for row in rank_rows(rows, ranking_method)]
+
+
+class RankRowsTests(TestCase):
+    def test_win_pct_beats_more_wins(self):
+        # 2-1 (.667) ranks above 2-2 (.500), even with fewer points.
+        rows = [standings_row('Ben', 2, 2, 41, 40), standings_row('Erin', 2, 1, 29, 21)]
+        self.assertEqual(ranked_names(rows), ['Erin', 'Ben'])
+
+    def test_winless_teams_go_by_points(self):
+        # 0-3 and 0-4 are both .000, so points scored decides.
+        rows = [standings_row('Dev', 0, 4, 28, 44), standings_row('Amy', 0, 3, 27, 34)]
+        self.assertEqual(ranked_names(rows), ['Dev', 'Amy'])
+
+    def test_same_record_more_points_first(self):
+        rows = [standings_row('A', 3, 1, 38, 20), standings_row('B', 3, 1, 40, 39)]
+        self.assertEqual(ranked_names(rows), ['B', 'A'])
+
+    def test_same_record_and_points_better_diff_first(self):
+        rows = [standings_row('A', 3, 1, 39, 31), standings_row('B', 3, 1, 39, 28)]
+        self.assertEqual(ranked_names(rows), ['B', 'A'])
+
+    def test_all_equal_goes_by_name(self):
+        rows = [standings_row('Zed', 1, 1, 20, 20), standings_row('Amy', 1, 1, 20, 20)]
+        self.assertEqual(ranked_names(rows), ['Amy', 'Zed'])
+
+    def test_points_mode(self):
+        # More points first, even with fewer wins.
+        rows = [standings_row('A', 3, 0, 33, 10), standings_row('B', 1, 2, 40, 35)]
+        self.assertEqual(ranked_names(rows, 'points'), ['B', 'A'])
+
+    def test_dropped_team_is_last(self):
+        rows = [standings_row('Dropped', 4, 0, 44, 10, dropped=True), standings_row('Active', 0, 4, 10, 44)]
+        self.assertEqual(ranked_names(rows), ['Active', 'Dropped'])
+        self.assertEqual(ranked_names(rows, 'points'), ['Active', 'Dropped'])
+
+    def test_no_games(self):
+        rows = rank_rows([standings_row('B', 0, 0, 0, 0), standings_row('A', 0, 0, 0, 0)], 'wins')
+        self.assertEqual([row['team'].name for row in rows], ['A', 'B'])
+        self.assertEqual(rows[0]['pct_display'], '.000')
+
+    def test_pct_display(self):
+        rows = rank_rows([standings_row('A', 2, 1, 0, 0), standings_row('B', 3, 0, 0, 0)], 'wins')
+        self.assertEqual({row['team'].name: row['pct_display'] for row in rows}, {'A': '.667', 'B': '1.000'})
+
+
+class StandingsPageTests(TestCase):
+    def setUp(self):
+        self.boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.tournament = make_tournament()
+        self.division = make_division(self.tournament, 4, 6)
+        self.url = reverse('tournaments:division', args=[self.division.id])
+
+    def test_forfeit_counts_as_win_but_no_points(self):
+        self.client.force_login(self.boss)
+        dropped = self.division.team_set.order_by('id').first()
+        self.client.post(reverse('tournaments:drop_team', args=[dropped.id]))
+        rows = standings(self.division)
+        # Every active team won its forfeit against the dropped team, with no points from it.
+        for row in rows[:3]:
+            self.assertEqual(row['wins'], 1)
+            self.assertEqual(row['points'], 0)
+            self.assertEqual(row['diff'], 0)
+        self.assertEqual(rows[3]['team'], dropped)
+        self.assertEqual(rows[3]['losses'], 3)
+
+    def test_page_shows_ranking_steps(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, 'How teams are ranked')
+        self.assertContains(response, 'W%')
+        page = response.content.decode()
+        # Wins mode: win % is step 1, then points, then +/-.
+        self.assertLess(page.index('<li>Wins and losses (win %)</li>'), page.index('<li>Points scored</li>'))
+        self.assertLess(page.index('<li>Points scored</li>'), page.index('<li>Point differential (+/-)</li>'))
+        self.tournament.ranking_method = 'points'
+        self.tournament.save()
+        page = self.client.get(self.url).content.decode()
+        self.assertLess(page.index('<li>Points scored</li>'), page.index('<li>Wins and losses (win %)</li>'))

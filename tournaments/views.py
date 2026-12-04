@@ -1,5 +1,3 @@
-import datetime
-
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
@@ -131,28 +129,49 @@ def division(request, division_id):
     division = get_object_or_404(Division, id=division_id)
     teams = division.team_set.order_by('name')
     tournament = division.tournament
-    # Build one court board per night: each week for doubles, the whole night for scramble.
     num_courts = tournament.num_courts
+    if division.format == 'scramble':
+        standings_rows = scramble_standings(division)
+    else:
+        standings_rows = standings(division)
+    # Each team's seed is its place in the standings, like {team id: 1, ...}.
+    seeds = {}
+    for number, row in enumerate(standings_rows, start=1):
+        seeds[row['team'].id] = number
+
+    # Build one court board (and one set of rounds) per night: each week for doubles,
+    # the whole night for scramble.
     boards = []
     if division.format == 'scramble':
         games = list(division.scramblegame_set.order_by('round_number', 'game_number'))
         for game in games:
-            # An extra attribute the template can read (it can't call can_enter_scramble_score itself).
+            # Extra attributes the template can read (it can't call functions with arguments).
             game.can_score = can_enter_scramble_score(request.user, game)
+            game.seed_a1 = seeds[game.a1.id]
+            game.seed_a2 = seeds[game.a2.id]
+            game.seed_b1 = seeds[game.b1.id]
+            game.seed_b2 = seeds[game.b2.id]
         if games:
-            boards.append({'title': 'Tonight', 'board': court_board(games, num_courts)})
-        standings_rows = scramble_standings(division)
+            boards.append({'title': 'Tonight', 'board': court_board(games, num_courts),
+                           'rounds': schedule_rounds(games)})
     else:
         games = list(division.game_set.order_by('week', 'game_number'))
         for game in games:
-            # An extra attribute the template can read (it can't call can_enter_score itself).
+            # Extra attributes the template can read (it can't call functions with arguments).
             game.can_score = can_enter_score(request.user, game)
+            game.seed1 = seeds[game.team1.id]
+            game.seed2 = seeds[game.team2.id]
         for week in range(1, tournament.num_weeks + 1):
             week_games = [game for game in games if game.week == week]
             if week_games:
-                boards.append({'title': f'Week {week}', 'board': court_board(week_games, num_courts)})
-        standings_rows = standings(division)
+                boards.append({'title': f'Week {week}', 'board': court_board(week_games, num_courts),
+                               'rounds': schedule_rounds(week_games)})
+    # ?view=rounds in the URL shows the bracket-style rounds. Anything else shows the court board.
+    view = 'board'
+    if request.GET.get('view') == 'rounds':
+        view = 'rounds'
     context = {
+        'view': view,
         'division': division,
         'teams': teams,
         'user_is_admin': is_admin(request.user, tournament),
@@ -373,17 +392,11 @@ def edit_game(request, game_id):
         # POST: save the new court and time over the same game
         form = GameScheduleForm(instance=game, data=request.POST)
         if form.is_valid():
-            court = form.cleaned_data['court']
-            start_time = form.cleaned_data['start_time']
-            if court is not None and (court < 1 or court > tournament.num_courts):
-                form.add_error(None, f'This tournament only has {tournament.num_courts} courts.')
-            # Only check for a clash when both a court and a time are filled in.
-            elif court is not None and start_time is not None:
-                other = court_conflict(game, court, start_time)
-                if other:
-                    form.add_error(None, f'Court {court} is already used by {other.division} '
-                                         f'from {format_time(other.start_time)} in week {game.week} '
-                                         f'({other.division.game_length()} minute games).')
+            # Court number, court clash, and player clash checks (across every division).
+            problem = schedule_problem(game, form.cleaned_data['court'],
+                                       form.cleaned_data['start_time'])
+            if problem:
+                form.add_error(None, problem)
             if not form.errors:
                 form.save()
                 return redirect('tournaments:division', division_id=game.division.id)
@@ -395,54 +408,70 @@ def edit_game(request, game_id):
 @login_required
 def auto_courts(request, division_id):
     division = get_object_or_404(Division, id=division_id)
-    if not is_admin(request.user, division.tournament):
+    tournament = division.tournament
+    if not is_admin(request.user, tournament):
         raise Http404
     if request.method == 'POST':
-        num_courts = division.tournament.num_courts
-        # Scramble divisions keep their games in ScrambleGame instead of Game.
-        if division.format == 'scramble':
-            games = division.scramblegame_set.all()
-        else:
-            games = division.game_set.all()
-        for game in games:
-            game.court = court_for(game.game_number, num_courts)
-            game.save()
+        no_time = 0
+        no_court = 0
+        for week, games in games_by_night(division).items():
+            # Courts other divisions use that night count as taken.
+            bookings = night_bookings(tournament, week, skip_division=division)
+            timed = [game for game in games if game.start_time is not None]
+            no_time += len(games) - len(timed)
+            no_court += assign_courts(timed, bookings, tournament.num_courts)
+            for game in timed:
+                game.save()
         messages.success(request, 'Courts assigned.')
+        if no_time:
+            messages.warning(request, f'Games without a time were skipped ({no_time}). '
+                                      'Set their times first.')
+        if no_court:
+            messages.warning(request, f'Some games had no free court at their time ({no_court}). '
+                                      'They are under "Needs a court and time".')
     return redirect('tournaments:division', division_id=division.id)
 
 
 @login_required
 def copy_week_one(request, division_id):
     division = get_object_or_404(Division, id=division_id)
-    if not is_admin(request.user, division.tournament):
+    tournament = division.tournament
+    if not is_admin(request.user, tournament):
         raise Http404
     if division.format == 'scramble':
         messages.error(request, 'Not used for scramble.')
         return redirect('tournaments:division', division_id=division.id)
     if request.method == 'POST':
-        # Look up week 1 games by their game number, like {1: game, 2: game, ...}
-        week_one = {}
-        for game in division.game_set.filter(week=1):
-            week_one[game.game_number] = game
-        # week__gt=1 means "week greater than 1".
-        for game in division.game_set.filter(week__gt=1):
-            source = week_one.get(game.game_number)
-            if source:
-                game.court = source.court
-                game.start_time = source.start_time
+        # Week 1's (time, court) slots, earliest first.
+        week_one = division.game_set.filter(week=1).exclude(start_time=None).exclude(court=None)
+        slots = sorted((game.start_time, game.court) for game in week_one)
+        if not slots:
+            messages.error(request, "Set week 1's times and courts first.")
+            return redirect('tournaments:division', division_id=division.id)
+        leftovers = 0
+        for week, games in games_by_night(division).items():
+            if week == 1:
+                continue
+            bookings = night_bookings(tournament, week, skip_division=division)
+            # Arrange this week's games into week 1's slots so nobody plays twice at once.
+            leftovers += len(place_in_slots(games, bookings, slots, division.game_length()))
+            for game in games:
                 game.save()
-        messages.success(request, 'Copied week 1 times and courts to every week.')
+        if leftovers:
+            messages.warning(request, f"Copied week 1's times and courts. Some games ({leftovers}) "
+                                      "didn't fit without double-booking a team. They are under "
+                                      '"Needs a court and time" in their week.')
+        else:
+            messages.success(request, "Copied week 1's times and courts to every week.")
     return redirect('tournaments:division', division_id=division.id)
 
 
 @login_required
 def auto_times(request, division_id):
     division = get_object_or_404(Division, id=division_id)
-    if not is_admin(request.user, division.tournament):
+    tournament = division.tournament
+    if not is_admin(request.user, tournament):
         raise Http404
-    if division.format == 'scramble':
-        messages.error(request, 'Not used for scramble.')
-        return redirect('tournaments:division', division_id=division.id)
 
     if request.method != 'POST':
         # GET: show an empty form
@@ -452,32 +481,19 @@ def auto_times(request, division_id):
         form = AutoTimesForm(data=request.POST)
         if form.is_valid():
             first_time = form.cleaned_data['first_time']
-            # Space the waves by this division's game length.
-            minutes = division.game_length()
-            num_courts = division.tournament.num_courts
-            games = division.game_set.all()
-            for game in games:
-                game.court = court_for(game.game_number, num_courts)
-                # Games 1-4 are wave 0, games 5-8 are wave 1, and so on (with 4 courts).
-                wave = (game.game_number - 1) // num_courts
-                # Python can't add minutes to a plain time, so attach a date, add, then take the time back.
-                start = datetime.datetime.combine(datetime.date.today(), first_time)
-                game.start_time = (start + datetime.timedelta(minutes=wave * minutes)).time()
-                game.save()
-
-            # Warn about clashes with other divisions in the same tournament.
-            clashes = 0
-            for game in games:
-                if court_conflict(game, game.court, game.start_time):
-                    clashes += 1
-            if clashes == 1:
-                messages.warning(request, 'Times filled in, but 1 game shares a court and time '
-                                          'with another division. Edit that game to fix it.')
-            elif clashes > 1:
-                messages.warning(request, f'Times filled in, but {clashes} games share a court and '
-                                          f'time with another division. Edit those games to fix them.')
+            leftovers = 0
+            for week, games in games_by_night(division).items():
+                # Courts and players other divisions use that night count as taken.
+                bookings = night_bookings(tournament, week, skip_division=division)
+                leftovers += len(place_in_waves(games, bookings, first_time,
+                                                division.game_length(), tournament.num_courts))
+                for game in games:
+                    game.save()
+            if leftovers:
+                messages.warning(request, f"Times and courts filled in, but some games ({leftovers}) "
+                                          "didn't fit before midnight. Try an earlier start time.")
             else:
-                messages.success(request, 'Times filled in.')
+                messages.success(request, 'Times and courts filled in.')
             return redirect('tournaments:division', division_id=division.id)
 
     context = {'division': division, 'form': form}
@@ -561,17 +577,11 @@ def edit_scramble_game(request, game_id):
         # POST: save the new court and time over the same game
         form = ScrambleScheduleForm(instance=game, data=request.POST)
         if form.is_valid():
-            court = form.cleaned_data['court']
-            start_time = form.cleaned_data['start_time']
-            if court is not None and (court < 1 or court > tournament.num_courts):
-                form.add_error(None, f'This tournament only has {tournament.num_courts} courts.')
-            # Only check for a clash when both a court and a time are filled in.
-            elif court is not None and start_time is not None:
-                other = scramble_court_conflict(game, court, start_time)
-                if other:
-                    form.add_error(None, f'Court {court} is already used by {other.division} '
-                                         f'from {format_time(other.start_time)} '
-                                         f'({other.division.game_length()} minute games).')
+            # Court number, court clash, and player clash checks (across every division).
+            problem = schedule_problem(game, form.cleaned_data['court'],
+                                       form.cleaned_data['start_time'])
+            if problem:
+                form.add_error(None, problem)
             if not form.errors:
                 form.save()
                 return redirect('tournaments:division', division_id=game.division.id)

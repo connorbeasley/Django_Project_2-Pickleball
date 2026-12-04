@@ -22,7 +22,7 @@ I learned Django in class by building a different project (a "Learning Log" jour
 - Templates use the Django template language only. No JavaScript, no AJAX, no front-end frameworks.
 - No new pip packages. Use only what's in `requirements.txt` and the Python standard library.
 - No signals, custom managers, custom template tags, mixins, REST APIs, or async code.
-- One exception: a single context processor that adds the inbox count to every page (spec 20).
+- One exception: a single context processor that adds the inbox count to every page (spec 21).
 - Django tests go in `tournaments/tests.py` (and `users/tests.py`). `specs/test-plan.md` lists every scenario. Each spec from 14 on says which ones it turns into tests.
 - The one place JavaScript-free auto-updating is allowed: the division page reloads itself once an hour with `<meta http-equiv="refresh">`.
 - Scheduling, standings, and forfeit logic go in `tournaments/helpers.py` as plain functions. Everything else stays in views.
@@ -191,7 +191,7 @@ def generate_schedule(request, division_id):
 11. A scramble is one night. Players sign up alone, every player partners every other player once, and a scramble needs a player count divisible by 4 (4, 8, 12, ...). In a multi-week tournament the admin picks which week the scramble is on.
 12. Most events are one night (a tournament with 1 week), often with several divisions sharing the courts. Scheduling must never put two games on one court at once or one team in two games at once, across every division in the tournament.
 13. Week N's date is the start date plus 7 days for each week after the first. Times use Central time (`America/Chicago`).
-14. Standings in "wins and losses" mode rank by win %, then +/-, then points scored, then name. "Total points" mode ranks by points, then +/-, then win %, then name. Dropped teams are always last.
+14. Standings in "wins and losses" mode rank by wins and losses (win %), then points scored, then point differential (+/-), then name. "Total points" mode ranks by points, then +/-, then win %, then name. Dropped teams are always last.
 
 ## Out of scope (don't build these)
 - AI or natural-language league creation
@@ -199,7 +199,7 @@ def generate_schedule(request, division_id):
 - Live score updates without refreshing the page
 - Playoff brackets
 - Checking a player's gender for men's or women's doubles
-- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: any tournament admin can raise a full division's max teams until scores are entered (spec 04, widened in spec 21).
+- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: any tournament admin can raise a full division's max teams until scores are entered (spec 04, widened in spec 22).
 - Dropouts in scramble divisions
 - Team invites (a captain inviting a partner). Only tournament invites are built.
 - Notices in the inbox (only invites go there)
