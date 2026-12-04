@@ -22,6 +22,9 @@ I learned Django in class by building a different project (a "Learning Log" jour
 - Templates use the Django template language only. No JavaScript, no AJAX, no front-end frameworks.
 - No new pip packages. Use only what's in `requirements.txt` and the Python standard library.
 - No signals, custom managers, custom template tags, mixins, REST APIs, or async code.
+- One exception: a single context processor that adds the inbox count to every page (spec 19).
+- Django tests go in `tournaments/tests.py` (and `users/tests.py`). `specs/test-plan.md` lists every scenario. Each spec from 14 on says which ones it turns into tests.
+- The one place JavaScript-free auto-updating is allowed: the division page reloads itself once an hour with `<meta http-equiv="refresh">`.
 - Scheduling, standings, and forfeit logic go in `tournaments/helpers.py` as plain functions. Everything else stays in views.
 - Keep functions short. Put a one-line comment above anything that isn't obvious.
 - Model and field names must match `specs/01-models.md` exactly (and `specs/10-scramble.md` for the scramble model).
@@ -32,7 +35,7 @@ I learned Django in class by building a different project (a "Learning Log" jour
 ## Permissions
 - A "tournament admin" is any user in `tournament.admins`, plus the site superuser (who can manage every tournament). Use one helper, `is_admin(user, tournament)` in `helpers.py`, everywhere.
 - A "staff user" is a user with `is_staff` checked in /admin (the director and her helpers). Only staff can create tournaments. Co-admins added with "Add an admin" do not need to be staff.
-- A "member" is any user in `tournament.members` (they entered the join code). Use `is_member(user, tournament)` in `helpers.py`.
+- A "member" is any user in `tournament.members` (they entered the join code, opened the join link, clicked "Join this tournament" on an open tournament, or accepted an invite). Use `is_member(user, tournament)` in `helpers.py`.
 - Admin-only views: `@login_required`, then `raise Http404` if `is_admin` is False. See Pattern 2.
 - Public views (spectator mode) have no decorator: home, tournament detail, division detail (teams, schedule, standings).
 
@@ -178,14 +181,17 @@ def generate_schedule(request, division_id):
 1. A "league" is a tournament that runs for more than one week. One `Tournament` model handles both. A one-day event is a tournament with `num_weeks = 1`.
 2. Each division schedules on its own. The app makes a round-robin order of matchups and keeps cycling through it until every week has `games_per_week` games. The cycle continues from week to week, so teams rotate opponents across the league.
 3. `max_meetings_per_night` (1 or 2) caps how many times two teams can play each other in one week. The app refuses to build a schedule if `games_per_week` is more than that allows.
-4. "Copy week 1" copies start times and courts from week 1 onto the same game numbers in every later week. It does not change matchups.
-5. A forfeit is a win for the opponent and a loss for the team that dropped out. The score is recorded as the division's points to win to 0 (usually 11 to 0).
-6. Spectator mode means anyone can see schedules, scores, and standings without logging in. Refreshing the page shows new scores.
-7. Inviting people by text or email means the admin copies a join link and sends it themselves. The app does not send messages.
+4. "Copy week 1" copies week 1's time slots (start times and courts) to every later week. The app then places each later week's real games into those slots so no team plays two games at the same time. It does not change matchups. Games that don't fit show under "Needs a court and time".
+5. A forfeit is a win for the opponent and a loss for the team that dropped out. The score is shown as the division's points to win to 0 (usually 11 to 0), but forfeits add nothing to Points or +/- in the standings.
+6. Spectator mode means anyone can see schedules, scores, and standings without logging in. The division page reloads itself once an hour, and refreshing shows new scores sooner.
+7. Inviting people by text or email means the admin copies a join link and sends it themselves. The app does not send texts or emails. Admins can also invite a user inside the app, and it shows up in that user's Inbox.
 8. Registration in a division closes to players once its schedule is built. Admins can still add a late team until any score is entered, then rebuild the schedule to give it games.
-9. When players are allowed to enter scores, the first score entered stands. Admins can always change it.
+9. When players are allowed to enter scores, the first score entered stands, and only on or after the game's date. Admins can always change it.
 10. Teams an admin adds by name have no linked user accounts (the director said she's fine typing names).
-11. A scramble is one night. Players sign up alone, every player partners every other player once, and a scramble needs a player count divisible by 4 (4, 8, 12, ...).
+11. A scramble is one night. Players sign up alone, every player partners every other player once, and a scramble needs a player count divisible by 4 (4, 8, 12, ...). In a multi-week tournament the admin picks which week the scramble is on.
+12. Most events are one night (a tournament with 1 week), often with several divisions sharing the courts. Scheduling must never put two games on one court at once or one team in two games at once, across every division in the tournament.
+13. Week N's date is the start date plus 7 days for each week after the first. Times use Central time (`America/Chicago`).
+14. Standings in "wins and losses" mode rank by win %, then +/-, then points scored, then name. "Total points" mode ranks by points, then +/-, then win %, then name. Dropped teams are always last.
 
 ## Out of scope (don't build these)
 - AI or natural-language league creation
@@ -193,6 +199,7 @@ def generate_schedule(request, division_id):
 - Live score updates without refreshing the page
 - Playoff brackets
 - Checking a player's gender for men's or women's doubles
-- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: the superuser can raise a full division's max teams (spec 04).
+- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: any tournament admin can raise a full division's max teams until scores are entered (spec 04, widened in spec 20).
 - Dropouts in scramble divisions
-- Showing calendar dates for each week
+- Team invites (a captain inviting a partner). Only tournament invites are built.
+- Notices in the inbox (only invites go there)

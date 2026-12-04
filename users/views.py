@@ -1,10 +1,16 @@
 from django.shortcuts import render, redirect
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
 from django.contrib.auth.forms import UserCreationForm
 
 
+def log_out(request):
+    # Only log out on POST, so a link or image on another site can't log people out.
+    if request.method == 'POST':
+        logout(request)
+        return render(request, 'registration/logged_out.html')
+    return redirect('tournaments:index')
 
-# Create your views here.
+
 def register(request):
     if request.method != 'POST':
         form = UserCreationForm()

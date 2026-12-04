@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -20,15 +21,23 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-r_ejy55rs1kes#tymz(j49b5vsp-5stj#7&94hrg7f@$k@awb!'
+# The live site reads its key from Render's settings. This one is only for running it on my laptop.
+SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-r_ejy55rs1kes#tymz(j49b5vsp-5stj#7&94hrg7f@$k@awb!')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Render sets RENDER on its servers, so debug mode is on locally and off on the live site.
+DEBUG = 'RENDER' not in os.environ
 
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.onrender.com']
 
 # Lets forms (which use CSRF tokens) work on the live Render site.
 CSRF_TRUSTED_ORIGINS = ['https://*.onrender.com']
+
+# Only on the live site: send cookies over HTTPS only, and trust Render's HTTPS header.
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition

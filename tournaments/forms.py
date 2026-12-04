@@ -32,8 +32,9 @@ class DivisionForm(forms.ModelForm):
                   'game_minutes', 'points_to_win', 'win_by_two']
         labels = {
             'max_teams': 'Max teams (or players for scramble)',
-            'games_per_week': 'Games per night in this division',
-            'max_meetings_per_night': 'How many times can two teams play each other in one night',
+            'games_per_week': 'Games per night in this division (not used for scramble)',
+            'max_meetings_per_night': ('How many times can two teams play each other in one night '
+                                       '(not used for scramble)'),
             'game_minutes': "Game length in minutes (leave blank to use the tournament's)",
             'points_to_win': "Games are played to (leave blank to use the tournament's)",
             'win_by_two': 'Must win by 2',

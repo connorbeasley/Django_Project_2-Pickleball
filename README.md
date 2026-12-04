@@ -96,3 +96,7 @@ python manage.py runserver
 Then open http://127.0.0.1:8000/ and log in with one of the demo accounts above. On Mac or Linux, activate with `source djangovenv/bin/activate` instead.
 
 To make your own admin account for /admin, run `python manage.py createsuperuser`.
+
+Debug mode is on when you run it locally and off on Render (Render sets a `RENDER` variable, and the settings check for it). The live site reads `SECRET_KEY` from Render's environment settings. `python manage.py check --deploy` still warns about HSTS and SSL redirects. Render already serves the site over HTTPS, so I left those off. With debug off, /admin loads without its styling because Render doesn't serve static files. It still works.
+
+Run the tests with `python manage.py test`.

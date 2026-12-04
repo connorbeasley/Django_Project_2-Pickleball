@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 
 
 class Tournament(models.Model):
@@ -10,14 +11,14 @@ class Tournament(models.Model):
     # First night of play
     start_date = models.DateField()
     # 1 means a one-day event
-    num_weeks = models.PositiveIntegerField()
-    num_courts = models.PositiveIntegerField(default=4)
+    num_weeks = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    num_courts = models.PositiveIntegerField(default=4, validators=[MinValueValidator(1)])
     ranking_method = models.CharField(max_length=10, choices=RANKING_CHOICES, default='wins')
     players_enter_scores = models.BooleanField(default=False)
     # How long one game lasts, for every division (a division can override it)
-    game_minutes = models.PositiveIntegerField(default=30)
+    game_minutes = models.PositiveIntegerField(default=30, validators=[MinValueValidator(1)])
     # What games are played to, and whether the winner must lead by 2 (divisions can override)
-    points_to_win = models.PositiveIntegerField(default=11)
+    points_to_win = models.PositiveIntegerField(default=11, validators=[MinValueValidator(1)])
     win_by_two = models.BooleanField(default=True)
     # Set by the view, not the form
     join_code = models.CharField(max_length=8, unique=True)
@@ -48,19 +49,25 @@ class Division(models.Model):
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES)
     format = models.CharField(max_length=20, choices=FORMAT_CHOICES)
     # For scramble this means max players
-    max_teams = models.PositiveIntegerField()
+    max_teams = models.PositiveIntegerField(validators=[MinValueValidator(2)])
     # Total games in this division each night
-    games_per_week = models.PositiveIntegerField()
+    games_per_week = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     max_meetings_per_night = models.PositiveIntegerField(choices=MEETING_CHOICES, default=1)
     # Blank means "use the tournament's game length"
-    game_minutes = models.PositiveIntegerField(null=True, blank=True)
+    game_minutes = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     # Blank means "use the tournament's" for both of these
-    points_to_win = models.PositiveIntegerField(null=True, blank=True)
+    points_to_win = models.PositiveIntegerField(null=True, blank=True,
+                                                validators=[MinValueValidator(1)])
     win_by_two = models.CharField(max_length=3, blank=True, choices=WIN_BY_TWO_CHOICES)
 
     def __str__(self):
         # For example: "Beginner Women's doubles"
         return f"{self.get_level_display()} {self.get_format_display()}"
+
+    def clean(self):
+        # Every scramble round needs groups of 4, so the max must divide by 4.
+        if self.format == 'scramble' and self.max_teams and self.max_teams % 4 != 0:
+            raise ValidationError({'max_teams': 'A scramble needs 4, 8, 12... players.'})
 
     def game_length(self):
         # This division's own length if set, otherwise the tournament's.
