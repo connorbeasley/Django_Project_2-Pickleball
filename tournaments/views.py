@@ -55,8 +55,25 @@ def tournament(request, tournament_id):
     join_link = request.build_absolute_uri(
         reverse('tournaments:join_tournament', args=[tournament.join_code]))
     context = {'tournament': tournament, 'divisions': divisions, 'admins': admins,
-               'user_is_admin': user_is_admin, 'join_link': join_link}
+               'user_is_admin': user_is_admin, 'join_link': join_link,
+               'user_is_member': is_member(request.user, tournament),
+               'open_signup': open_for_signup(tournament)}
     return render(request, 'tournaments/tournament.html', context)
+
+
+@login_required
+def join(request, tournament_id):
+    # Anyone logged in can join. The join code and link are just other ways in.
+    tournament = get_object_or_404(Tournament, id=tournament_id)
+    if request.method == 'POST':
+        if is_member(request.user, tournament):
+            messages.info(request, "You're already in this tournament.")
+        elif not open_for_signup(tournament):
+            messages.error(request, 'Registration is closed for every division.')
+        else:
+            tournament.members.add(request.user)
+            messages.success(request, f'You joined {tournament.name}.')
+    return redirect('tournaments:tournament', tournament_id=tournament.id)
 
 
 @login_required

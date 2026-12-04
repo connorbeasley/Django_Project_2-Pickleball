@@ -26,6 +26,8 @@
         <p><a class="btn btn-primary btn-sm" href="{% url 'tournaments:new_team' division.id %}">Add a player</a></p>
       {% elif user_is_member and not closed %}
         <p><a class="btn btn-primary btn-sm" href="{% url 'tournaments:new_team' division.id %}">Sign up</a></p>
+      {% elif not user_is_member and not closed %}
+        {% include 'tournaments/join_prompt.html' %}
       {% endif %}
       <ul class="list-group">
         {% for team in teams %}
@@ -43,6 +45,8 @@
         <p><a class="btn btn-primary btn-sm" href="{% url 'tournaments:new_team' division.id %}">Add a team</a></p>
       {% elif user_is_member and not closed %}
         <p><a class="btn btn-primary btn-sm" href="{% url 'tournaments:new_team' division.id %}">Create a team</a></p>
+      {% elif not user_is_member and not closed %}
+        {% include 'tournaments/join_prompt.html' %}
       {% endif %}
       <ul class="list-group">
         {% for team in teams %}

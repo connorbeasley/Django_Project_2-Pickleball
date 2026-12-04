@@ -56,7 +56,7 @@ and, where practical, into Django tests in `tournaments/tests.py`.
 | Q21 | Admins see the invite list (waiting, accepted, declined) on the tournament page. |
 | Q22 | No team invites for now. "Join as partner" stays. |
 | Q23 | Admin picks the person from a list. The list leaves out people who are already members or already have a waiting invite. |
-| Q24 | New `open_to_all` field on Tournament ("Anyone can join"), checked by default. Unchecked: code, link, or invite only. |
+| Q24 | Changed Dec 3: every tournament is open. Any logged-in user can click "Join this tournament". The code, link, and invites are extra ways in. No new field, so F12 is dropped. |
 | Q25 | Hide the Join button when every division is full or every schedule is built. Admins can still add teams after registration closes. |
 | Q25b | When a division is full, **any** tournament admin (not just the superuser) can raise its max teams. Still blocked once scores are entered. |
 

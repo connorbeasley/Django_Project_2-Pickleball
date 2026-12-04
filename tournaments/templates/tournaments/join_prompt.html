@@ -1,0 +1,10 @@
+<!-- Shown on the division page to people who aren't in the tournament yet (included from division.html) -->
+{% if user.is_authenticated %}
+  <form action="{% url 'tournaments:join' division.tournament.id %}" method="post" class="mb-3">
+    {% csrf_token %}
+    <span class="mr-2">Join this tournament to sign up.</span>
+    <button name="submit" class="btn btn-primary btn-sm">Join this tournament</button>
+  </form>
+{% else %}
+  <p><a href="{% url 'users:login' %}?next={{ request.path }}">Log in to sign up.</a></p>
+{% endif %}

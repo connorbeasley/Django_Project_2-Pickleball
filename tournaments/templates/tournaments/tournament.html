@@ -16,6 +16,22 @@
     </div>
   </div>
 
+  <!-- Joining: one click for anyone logged in. The code and link are other ways in. -->
+  {% if user_is_member %}
+    <p class="text-muted">You're in this tournament.</p>
+  {% elif user.is_authenticated %}
+    {% if open_signup %}
+      <form action="{% url 'tournaments:join' tournament.id %}" method="post" class="mb-4">
+        {% csrf_token %}
+        <button name="submit" class="btn btn-primary">Join this tournament</button>
+      </form>
+    {% else %}
+      <p class="text-muted">Registration is closed.</p>
+    {% endif %}
+  {% else %}
+    <p><a href="{% url 'users:login' %}?next={{ request.path }}">Log in to join this tournament.</a></p>
+  {% endif %}
+
   {% if user_is_admin %}
     <div class="card mb-4 border-success">
       <div class="card-body">

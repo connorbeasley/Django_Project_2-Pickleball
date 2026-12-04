@@ -22,7 +22,7 @@ I learned Django in class by building a different project (a "Learning Log" jour
 - Templates use the Django template language only. No JavaScript, no AJAX, no front-end frameworks.
 - No new pip packages. Use only what's in `requirements.txt` and the Python standard library.
 - No signals, custom managers, custom template tags, mixins, REST APIs, or async code.
-- One exception: a single context processor that adds the inbox count to every page (spec 19).
+- One exception: a single context processor that adds the inbox count to every page (spec 20).
 - Django tests go in `tournaments/tests.py` (and `users/tests.py`). `specs/test-plan.md` lists every scenario. Each spec from 14 on says which ones it turns into tests.
 - The one place JavaScript-free auto-updating is allowed: the division page reloads itself once an hour with `<meta http-equiv="refresh">`.
 - Scheduling, standings, and forfeit logic go in `tournaments/helpers.py` as plain functions. Everything else stays in views.
@@ -35,7 +35,7 @@ I learned Django in class by building a different project (a "Learning Log" jour
 ## Permissions
 - A "tournament admin" is any user in `tournament.admins`, plus the site superuser (who can manage every tournament). Use one helper, `is_admin(user, tournament)` in `helpers.py`, everywhere.
 - A "staff user" is a user with `is_staff` checked in /admin (the director and her helpers). Only staff can create tournaments. Co-admins added with "Add an admin" do not need to be staff.
-- A "member" is any user in `tournament.members` (they entered the join code, opened the join link, clicked "Join this tournament" on an open tournament, or accepted an invite). Use `is_member(user, tournament)` in `helpers.py`.
+- A "member" is any user in `tournament.members` (they entered the join code, opened the join link, clicked "Join this tournament", or accepted an invite). Use `is_member(user, tournament)` in `helpers.py`.
 - Admin-only views: `@login_required`, then `raise Http404` if `is_admin` is False. See Pattern 2.
 - Public views (spectator mode) have no decorator: home, tournament detail, division detail (teams, schedule, standings).
 
@@ -199,7 +199,7 @@ def generate_schedule(request, division_id):
 - Live score updates without refreshing the page
 - Playoff brackets
 - Checking a player's gender for men's or women's doubles
-- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: any tournament admin can raise a full division's max teams until scores are entered (spec 04, widened in spec 20).
+- Editing tournament or division settings after creation (fix mistakes in /admin). One exception: any tournament admin can raise a full division's max teams until scores are entered (spec 04, widened in spec 21).
 - Dropouts in scramble divisions
 - Team invites (a captain inviting a partner). Only tournament invites are built.
 - Notices in the inbox (only invites go there)

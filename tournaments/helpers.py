@@ -38,6 +38,18 @@ def registration_closed(division):
     return division.game_set.exists() or division.scramblegame_set.exists()
 
 
+def open_for_signup(tournament):
+    # True if someone joining now could still sign up somewhere in this tournament.
+    divisions = tournament.division_set.all()
+    # No divisions yet: people can join and wait for them.
+    if not divisions:
+        return True
+    for division in divisions:
+        if not registration_closed(division) and division.team_set.count() < division.max_teams:
+            return True
+    return False
+
+
 def round_robin_rounds(teams):
     # Copy the list so we don't change the caller's list.
     items = list(teams)
