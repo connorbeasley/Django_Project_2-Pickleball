@@ -9,6 +9,7 @@
       <h1>{{ division }}</h1>
       <ul class="facts">
         {% if division.format == 'scramble' %}
+          <li>{{ scramble_date|date:"D, M j, Y" }}</li>
           <li>Max players: {{ division.max_teams }}</li>
         {% else %}
           <li>Max teams: {{ division.max_teams }}</li>

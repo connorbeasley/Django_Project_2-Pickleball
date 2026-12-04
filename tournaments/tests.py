@@ -1,13 +1,16 @@
 import datetime
 
+from django.conf import settings
 from django.test import TestCase
+from django.utils import timezone
 from django.contrib.auth.models import User
 from django.urls import reverse
 
 from .forms import TournamentForm, DivisionForm
 from .models import Tournament, Division, Team, Game, ScrambleGame
 from .helpers import (is_member, make_join_code, build_schedule, build_scramble, week_of, booking,
-                      slot_is_free, court_board, schedule_rounds, rank_rows, standings)
+                      slot_is_free, court_board, schedule_rounds, rank_rows, standings,
+                      can_enter_score)
 
 
 class NotFoundPageTests(TestCase):
@@ -30,7 +33,7 @@ def tournament_data(**changes):
 def division_data(**changes):
     # A valid division form, with any fields swapped out by the test.
     data = {'level': 'beginner', 'format': 'womens', 'max_teams': 4, 'games_per_week': 3,
-            'max_meetings_per_night': 1}
+            'max_meetings_per_night': 1, 'scramble_week': 1}
     data.update(changes)
     return data
 
@@ -499,3 +502,95 @@ class StandingsPageTests(TestCase):
         self.tournament.save()
         page = self.client.get(self.url).content.decode()
         self.assertLess(page.index('<li>Points scored</li>'), page.index('<li>Wins and losses (win %)</li>'))
+
+
+# Spec 19: dates, status, home page order, scramble week, no early scores for players.
+class DateTests(TestCase):
+    def setUp(self):
+        self.today = timezone.localdate()
+
+    def league(self, start, weeks=4, name='League'):
+        return Tournament.objects.create(name=name, start_date=start, num_weeks=weeks,
+                                         join_code=make_join_code())
+
+    def test_time_zone(self):
+        self.assertEqual(settings.TIME_ZONE, 'America/Chicago')
+
+    def test_week_and_end_dates(self):
+        tournament = self.league(datetime.date(2026, 11, 3))
+        self.assertEqual(tournament.week_date(1), datetime.date(2026, 11, 3))
+        self.assertEqual(tournament.week_date(3), datetime.date(2026, 11, 17))
+        self.assertEqual(tournament.end_date(), datetime.date(2026, 11, 24))
+
+    def test_status(self):
+        tournament = self.league(datetime.date(2026, 11, 3))
+        self.assertEqual(tournament.status(datetime.date(2026, 11, 2)), 'Upcoming')
+        self.assertEqual(tournament.status(datetime.date(2026, 11, 3)), 'In progress')
+        self.assertEqual(tournament.status(datetime.date(2026, 11, 24)), 'In progress')
+        self.assertEqual(tournament.status(datetime.date(2026, 11, 25)), 'Finished')
+
+    def test_home_page_order(self):
+        old = self.league(self.today - datetime.timedelta(days=60), weeks=1, name='Old')
+        older = self.league(self.today - datetime.timedelta(days=90), weeks=1, name='Older')
+        soon = self.league(self.today + datetime.timedelta(days=30), weeks=1, name='Soon')
+        later = self.league(self.today + datetime.timedelta(days=60), weeks=1, name='Later')
+        now = self.league(self.today - datetime.timedelta(days=7), weeks=4, name='Now')
+        response = self.client.get(reverse('tournaments:index'))
+        names = [t.name for t in response.context['tournaments']]
+        self.assertEqual(names, ['Now', 'Soon', 'Later', 'Old', 'Older'])
+        self.assertContains(response, 'In progress')
+
+    def test_board_titles(self):
+        tournament = self.league(datetime.date(2026, 11, 3))
+        division = make_division(tournament, 4, 3)
+        response = self.client.get(reverse('tournaments:division', args=[division.id]))
+        self.assertContains(response, 'Week 2 · Tue, Nov 10')
+        one_night = self.league(datetime.date(2026, 11, 21), weeks=1, name='Shootout')
+        division = make_division(one_night, 4, 3)
+        response = self.client.get(reverse('tournaments:division', args=[division.id]))
+        titles = [board['title'] for board in response.context['boards']]
+        self.assertEqual(titles, ['Sat, Nov 21'])
+
+    def test_scramble_on_week_3(self):
+        tournament = self.league(datetime.date(2026, 11, 3))
+        scramble = make_scramble(tournament, 8)
+        scramble.scramble_week = 3
+        scramble.save()
+        game = ScrambleGame.objects.filter(division=scramble).first()
+        self.assertEqual(week_of(game), 3)
+        self.assertEqual(game.date(), datetime.date(2026, 11, 17))
+        response = self.client.get(reverse('tournaments:division', args=[scramble.id]))
+        self.assertEqual(response.context['boards'][0]['title'], 'Week 3 · Tue, Nov 17')
+
+    def test_scramble_week_past_the_end_is_refused(self):
+        tournament = self.league(datetime.date(2026, 11, 3))
+        boss = User.objects.create_superuser(username='boss', password='testpass123')
+        self.client.force_login(boss)
+        data = {'level': 'beginner', 'format': 'scramble', 'max_teams': 8, 'games_per_week': 1,
+                'max_meetings_per_night': 1, 'scramble_week': 5}
+        response = self.client.post(reverse('tournaments:new_division', args=[tournament.id]), data)
+        self.assertContains(response, 'This tournament only has 4 weeks.')
+        self.assertEqual(tournament.division_set.count(), 0)
+
+    def test_players_wait_for_the_game_date(self):
+        # Week 1 is today, week 2 is a week away.
+        tournament = self.league(self.today)
+        tournament.players_enter_scores = True
+        tournament.save()
+        division = make_division(tournament, 4, 3)
+        player = User.objects.create_user(username='player', password='testpass123')
+        boss = User.objects.create_superuser(username='boss', password='testpass123')
+        for game in division.game_set.filter(game_number=1):
+            game.team1.captain = player
+            game.team1.save()
+        today_game = division.game_set.get(week=1, game_number=1)
+        later_game = division.game_set.get(week=2, game_number=1)
+        later_game.team1.captain = player
+        later_game.team1.save()
+        later_game.refresh_from_db()
+        self.assertTrue(can_enter_score(player, today_game))
+        self.assertFalse(can_enter_score(player, later_game))
+        self.assertTrue(can_enter_score(boss, later_game))
+        self.client.force_login(player)
+        response = self.client.get(reverse('tournaments:enter_score', args=[later_game.id]))
+        self.assertEqual(response.status_code, 404)

@@ -8,7 +8,12 @@
       <span class="eyebrow">{% if tournament.num_weeks == 1 %}Tournament{% else %}League{% endif %}</span>
       <h1>{{ tournament.name }}</h1>
       <ul class="facts mb-3">
-        <li>Starts {{ tournament.start_date|date:"D, M j, Y" }}</li>
+        <li>{{ tournament.status }}</li>
+        {% if tournament.num_weeks == 1 %}
+          <li>{{ tournament.start_date|date:"D, M j, Y" }}</li>
+        {% else %}
+          <li>{{ tournament.start_date|date:"M j" }} to {{ tournament.end_date|date:"M j, Y" }}</li>
+        {% endif %}
         <li>{% if tournament.num_weeks == 1 %}1 night{% else %}{{ tournament.num_weeks }} weeks{% endif %}</li>
         <li>{{ tournament.num_courts }} courts</li>
         <li>Ranked by {{ tournament.get_ranking_method_display|lower }}</li>

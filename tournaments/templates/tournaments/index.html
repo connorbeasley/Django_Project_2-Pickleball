@@ -29,10 +29,18 @@
       <span>
         <span class="fixture-name">{{ tournament.name }}</span><br>
         <span class="fixture-meta">
-          {% if tournament.num_weeks == 1 %}1 night{% else %}{{ tournament.num_weeks }} weeks{% endif %}
+          {% if tournament.num_weeks == 1 %}
+            {{ tournament.start_date|date:"M j" }} · 1 night
+          {% else %}
+            {{ tournament.start_date|date:"M j" }} to {{ tournament.end_date|date:"M j" }} · {{ tournament.num_weeks }} weeks
+          {% endif %}
           · {{ tournament.division_set.count }} division{{ tournament.division_set.count|pluralize }}
         </span>
       </span>
+      <!-- status is "Upcoming", "In progress", or "Finished" -->
+      {% with status=tournament.status %}
+        <span class="status-tag ml-auto {% if status == 'In progress' %}status-live{% elif status == 'Upcoming' %}status-upcoming{% else %}status-done{% endif %}">{{ status }}</span>
+      {% endwith %}
     </a>
   {% empty %}
     <p class="text-muted">No tournaments yet.</p>

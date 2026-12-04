@@ -11,9 +11,13 @@ from .helpers import *
 
 
 def index(request):
-    # The home page lists every tournament, newest first.
-    tournaments = Tournament.objects.order_by('-date_added')
-    context = {'tournaments': tournaments}
+    # In progress first, then upcoming (soonest first), then finished (most recent first).
+    tournaments = Tournament.objects.order_by('start_date')
+    in_progress = [t for t in tournaments if t.status() == 'In progress']
+    upcoming = [t for t in tournaments if t.status() == 'Upcoming']
+    finished = [t for t in tournaments if t.status() == 'Finished']
+    finished.reverse()
+    context = {'tournaments': in_progress + upcoming + finished}
     return render(request, 'tournaments/index.html', context)
 
 
@@ -117,8 +121,12 @@ def new_division(request, tournament_id):
             # commit=False lets us fill in fields the user doesn't type
             new_division = form.save(commit=False)
             new_division.tournament = tournament
-            new_division.save()
-            return redirect('tournaments:tournament', tournament_id=tournament.id)
+            # The form doesn't know the tournament, so check the scramble week here.
+            if new_division.format == 'scramble' and new_division.scramble_week > tournament.num_weeks:
+                form.add_error('scramble_week', f'This tournament only has {tournament.num_weeks} weeks.')
+            else:
+                new_division.save()
+                return redirect('tournaments:tournament', tournament_id=tournament.id)
 
     context = {'tournament': tournament, 'form': form}
     return render(request, 'tournaments/new_division.html', context)
@@ -152,7 +160,8 @@ def division(request, division_id):
             game.seed_b1 = seeds[game.b1.id]
             game.seed_b2 = seeds[game.b2.id]
         if games:
-            boards.append({'title': 'Tonight', 'board': court_board(games, num_courts),
+            boards.append({'title': night_title(tournament, division.scramble_week),
+                           'board': court_board(games, num_courts),
                            'rounds': schedule_rounds(games)})
     else:
         games = list(division.game_set.order_by('week', 'game_number'))
@@ -164,7 +173,8 @@ def division(request, division_id):
         for week in range(1, tournament.num_weeks + 1):
             week_games = [game for game in games if game.week == week]
             if week_games:
-                boards.append({'title': f'Week {week}', 'board': court_board(week_games, num_courts),
+                boards.append({'title': night_title(tournament, week),
+                               'board': court_board(week_games, num_courts),
                                'rounds': schedule_rounds(week_games)})
     # ?view=rounds in the URL shows the bracket-style rounds. Anything else shows the court board.
     view = 'board'
@@ -172,6 +182,8 @@ def division(request, division_id):
         view = 'rounds'
     context = {
         'view': view,
+        # The night a scramble is played (the template can't call week_date with an argument).
+        'scramble_date': tournament.week_date(division.scramble_week),
         'division': division,
         'teams': teams,
         'user_is_admin': is_admin(request.user, tournament),

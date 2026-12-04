@@ -1,4 +1,7 @@
+import datetime
+
 from django.db import models
+from django.utils import timezone
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
@@ -28,6 +31,24 @@ class Tournament(models.Model):
 
     def __str__(self):
         return self.name
+
+    def week_date(self, week):
+        # Week 1 is the start date. Every week after that is 7 days later.
+        return self.start_date + datetime.timedelta(days=7 * (week - 1))
+
+    def end_date(self):
+        # The last night of play.
+        return self.week_date(self.num_weeks)
+
+    def status(self, today=None):
+        # Tests can pass in a day. Otherwise it's today in Waco (TIME_ZONE in settings).
+        if today is None:
+            today = timezone.localdate()
+        if today < self.start_date:
+            return 'Upcoming'
+        if today > self.end_date():
+            return 'Finished'
+        return 'In progress'
 
 
 class Division(models.Model):
@@ -59,6 +80,8 @@ class Division(models.Model):
     points_to_win = models.PositiveIntegerField(null=True, blank=True,
                                                 validators=[MinValueValidator(1)])
     win_by_two = models.CharField(max_length=3, blank=True, choices=WIN_BY_TWO_CHOICES)
+    # Which week a scramble is played on (a scramble is one night). Only used by scramble divisions.
+    scramble_week = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
 
     def __str__(self):
         # For example: "Beginner Women's doubles"
@@ -124,6 +147,10 @@ class Game(models.Model):
         if self.team1_score is not None and self.team1_score == self.team2_score:
             raise ValidationError("Scores can't be tied.")
 
+    def date(self):
+        # The night this game is played.
+        return self.division.tournament.week_date(self.week)
+
     def winner(self):
         # No winner until both scores are in.
         if self.team1_score is None or self.team2_score is None:
@@ -154,6 +181,10 @@ class ScrambleGame(models.Model):
 
     def __str__(self):
         return f"Round {self.round_number}: {self.a1} and {self.a2} vs {self.b1} and {self.b2}"
+
+    def date(self):
+        # A scramble is one night: its division's week.
+        return self.division.tournament.week_date(self.division.scramble_week)
 
     def winning_side(self):
         # 'a' or 'b' for the side with the higher score, or None until both scores are in.

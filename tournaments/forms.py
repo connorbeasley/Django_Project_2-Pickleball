@@ -29,9 +29,10 @@ class DivisionForm(forms.ModelForm):
     class Meta:
         model = Division
         fields = ['level', 'format', 'max_teams', 'games_per_week', 'max_meetings_per_night',
-                  'game_minutes', 'points_to_win', 'win_by_two']
+                  'game_minutes', 'points_to_win', 'win_by_two', 'scramble_week']
         labels = {
             'max_teams': 'Max teams (or players for scramble)',
+            'scramble_week': 'Which week is the scramble on (scramble only)',
             'games_per_week': 'Games per night in this division (not used for scramble)',
             'max_meetings_per_night': ('How many times can two teams play each other in one night '
                                        '(not used for scramble)'),

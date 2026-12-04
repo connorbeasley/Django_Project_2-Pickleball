@@ -121,7 +121,8 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# Central time, so "today" and game times match Waco.
+TIME_ZONE = 'America/Chicago'
 
 USE_I18N = True
 

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="form-card">
   <p><a href="{% url 'tournaments:division' game.division.id %}">{{ game.division }}</a></p>
-  <h1 class="h3">Week {{ game.week }}, game {{ game.game_number }}</h1>
+  <h1 class="h3">Week {{ game.week }}, game {{ game.game_number }} · {{ game.date|date:"D, M j" }}</h1>
   <p>{{ game.team1 }} vs {{ game.team2 }}</p>
   <form action="{% url 'tournaments:edit_game' game.id %}" method="post">
     {% csrf_token %}

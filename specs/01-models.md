@@ -37,6 +37,7 @@ Import `User` from `django.contrib.auth.models`. Every model gets a `__str__` me
 | `game_minutes` | PositiveIntegerField | `null=True, blank=True`. Blank means use the tournament's length (added during spec 06) |
 | `points_to_win` | PositiveIntegerField | `null=True, blank=True`. Blank means use the tournament's (added after spec 10) |
 | `win_by_two` | CharField(max_length=3) | `blank=True`, choices: `('', "Use the tournament's setting")`, `('yes', 'Yes')`, `('no', 'No')` (added after spec 10) |
+| `scramble_week` | PositiveIntegerField | default 1, at least 1. Which week a scramble is played on. Only used by scramble divisions (added in spec 19) |
 
 `__str__` returns something like `"Beginner Women's doubles"` using `get_level_display()` and `get_format_display()`.
 

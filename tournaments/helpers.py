@@ -1,6 +1,9 @@
 import datetime
 import random
 import string
+
+from django.utils import timezone
+
 from .models import Tournament, Game, ScrambleGame
 
 
@@ -101,9 +104,9 @@ def add_minutes(t, minutes):
 
 
 def week_of(game):
-    # Scramble is one night. Until spec 19 adds a week picker, it's week 1.
+    # Which week (night) a game is on. A scramble is one night: its division's scramble week.
     if isinstance(game, ScrambleGame):
-        return 1
+        return game.division.scramble_week
     return game.week
 
 
@@ -319,6 +322,16 @@ def assign_courts(games, bookings, num_courts):
     return no_court
 
 
+def night_title(tournament, week):
+    # "Sat, Nov 21" for a one-night event, "Week 2 · Tue, Nov 10" for a league.
+    day = tournament.week_date(week)
+    # str(day.day) gives "3", not "03".
+    date = day.strftime('%a, %b ') + str(day.day)
+    if tournament.num_weeks == 1:
+        return date
+    return f'Week {week} · {date}'
+
+
 def format_time(t):
     # 18:00 -> "6:00 PM" (lstrip removes the leading zero from "06").
     return t.strftime('%I:%M %p').lstrip('0')
@@ -341,6 +354,9 @@ def can_enter_score(user, game):
         return False
     # Players only when the admin allows it, and only the first score (it then stands).
     if not tournament.players_enter_scores or game.team1_score is not None:
+        return False
+    # Players can't enter a score before the game's date.
+    if timezone.localdate() < game.date():
         return False
     players = [game.team1.captain, game.team1.partner, game.team2.captain, game.team2.partner]
     return user in players
@@ -453,6 +469,9 @@ def can_enter_scramble_score(user, game):
         return False
     # Players only when the admin allows it, and only the first score (it then stands).
     if not tournament.players_enter_scores or game.a_score is not None:
+        return False
+    # Players can't enter a score before the game's date.
+    if timezone.localdate() < game.date():
         return False
     players = [game.a1.captain, game.a2.captain, game.b1.captain, game.b2.captain]
     return user in players
